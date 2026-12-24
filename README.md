@@ -1,4 +1,8 @@
-# Halzebo
+# Halzebo Experimental
+
+Bu repo, Halzebo'nun geliştirilmesi ve denenmesi için oluşturulmuş bir çalışma alanıdır. **Halzebo'nun kendi reposu değildir.** Buradaki kodlar deneme amaçlıdır.
+
+## Halzebo nedir?
 
 **MCU kodunuzu, robotunuz daha ortada yokken Gazebo'da test edin.**
 
