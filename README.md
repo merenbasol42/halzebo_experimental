@@ -30,6 +30,7 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard   # başka bir terminalde
 | `world` | `room.sdf` | `src/amr_simulate/worlds` altındaki dünya dosyası |
 | `headless` | `false` | `true` ise Gazebo arayüzü açılmaz |
 | `rviz` | `true` | `false` ise RViz açılmaz |
+| `nvidia` | `false` | `true` ise Gazebo ve RViz NVIDIA kartında çizilir (çift ekran kartlı bilgisayarlar için) |
 
 > `drive:=halzebo` şimdilik yalnızca eklentiyi yükler. Eklenti henüz bir iskelet olduğu için robot hareket etmez, `odom` da yayınlanmaz.
 
