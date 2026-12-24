@@ -1,0 +1,72 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <material name="orange"><color rgba="0.9 0.45 0.1 1.0"/></material>
+    <material name="black"><color rgba="0.1 0.1 0.1 1.0"/></material>
+    <material name="gray"><color rgba="0.6 0.6 0.6 1.0"/></material>
+
+    <xacro:macro name="box_link" params="name mass x y z material *origin">
+        <link name="${name}">
+            <inertial>
+                <xacro:insert_block name="origin"/>
+                <mass value="${mass}"/>
+                <inertia
+                    ixx="${mass * (y*y + z*z) / 12.0}"
+                    iyy="${mass * (x*x + z*z) / 12.0}"
+                    izz="${mass * (x*x + y*y) / 12.0}"
+                    ixy="0" ixz="0" iyz="0"/>
+            </inertial>
+            <visual>
+                <xacro:insert_block name="origin"/>
+                <geometry><box size="${x} ${y} ${z}"/></geometry>
+                <material name="${material}"/>
+            </visual>
+            <collision>
+                <xacro:insert_block name="origin"/>
+                <geometry><box size="${x} ${y} ${z}"/></geometry>
+            </collision>
+        </link>
+    </xacro:macro>
+
+    <!-- Silindirin ekseni linkin z eksenidir; tekerlekte joint döndürülür. -->
+    <xacro:macro name="cylinder_link" params="name mass radius length material">
+        <link name="${name}">
+            <inertial>
+                <mass value="${mass}"/>
+                <inertia
+                    ixx="${mass * (3*radius*radius + length*length) / 12.0}"
+                    iyy="${mass * (3*radius*radius + length*length) / 12.0}"
+                    izz="${mass * radius*radius / 2.0}"
+                    ixy="0" ixz="0" iyz="0"/>
+            </inertial>
+            <visual>
+                <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+                <material name="${material}"/>
+            </visual>
+            <collision>
+                <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+            </collision>
+        </link>
+    </xacro:macro>
+
+    <xacro:macro name="sphere_link" params="name mass radius material">
+        <link name="${name}">
+            <inertial>
+                <mass value="${mass}"/>
+                <inertia
+                    ixx="${0.4 * mass * radius*radius}"
+                    iyy="${0.4 * mass * radius*radius}"
+                    izz="${0.4 * mass * radius*radius}"
+                    ixy="0" ixz="0" iyz="0"/>
+            </inertial>
+            <visual>
+                <geometry><sphere radius="${radius}"/></geometry>
+                <material name="${material}"/>
+            </visual>
+            <collision>
+                <geometry><sphere radius="${radius}"/></geometry>
+            </collision>
+        </link>
+    </xacro:macro>
+
+</robot>

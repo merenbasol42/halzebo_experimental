@@ -2,6 +2,37 @@
 
 Bu repo, Halzebo'nun geliştirilmesi ve denenmesi için oluşturulmuş bir çalışma alanıdır. **Halzebo'nun kendi reposu değildir.** Buradaki kodlar deneme amaçlıdır.
 
+## Çalışma alanı
+
+Repo kökü doğrudan bir colcon çalışma alanıdır (ROS 2 Jazzy, Gazebo Harmonic).
+
+| Paket | Görevi |
+|---|---|
+| `src/halzebo` | Halzebo'nun Gazebo eklentisi. Robottan habersizdir. |
+| `src/amr_description` | Deneme robotu: diferansiyel sürüşlü, lidarlı bir AMR |
+| `src/amr_simulate` | Gazebo dünyası, ROS köprüsü ve launch dosyası |
+
+`amr_*` paketleri `halzebo`'yu kullanabilir, tersi olmaz. Halzebo olgunlaştığında kendi reposuna böyle taşınabilecek.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+rosdep install --from-paths src --ignore-src -y
+colcon build --symlink-install
+source install/setup.bash
+
+ros2 launch amr_simulate sim.launch.py
+ros2 run teleop_twist_keyboard teleop_twist_keyboard   # başka bir terminalde
+```
+
+| Launch argümanı | Varsayılan | Açıklama |
+|---|---|---|
+| `drive` | `gz` | Tekerlekleri kim sürüyor: `gz` (Gazebo'nun hazır DiffDrive eklentisi) veya `halzebo` |
+| `world` | `room.sdf` | `src/amr_simulate/worlds` altındaki dünya dosyası |
+| `headless` | `false` | `true` ise Gazebo arayüzü açılmaz |
+| `rviz` | `true` | `false` ise RViz açılmaz |
+
+> `drive:=halzebo` şimdilik yalnızca eklentiyi yükler. Eklenti henüz bir iskelet olduğu için robot hareket etmez, `odom` da yayınlanmaz.
+
 ## Halzebo nedir?
 
 **MCU kodunuzu, robotunuz daha ortada yokken Gazebo'da test edin.**

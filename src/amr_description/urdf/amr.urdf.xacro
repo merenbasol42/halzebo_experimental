@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="amr">
+
+    <!-- Tekerlekleri kim sürüyor?
+           gz      : Gazebo'nun hazır DiffDrive eklentisi (karşılaştırma referansı)
+           halzebo : Halzebo eklentisi -->
+    <xacro:arg name="drive" default="gz"/>
+
+    <xacro:include filename="common.xacro"/>
+    <xacro:include filename="base.xacro"/>
+    <xacro:include filename="lidar.xacro"/>
+    <xacro:include filename="gazebo.xacro"/>
+
+</robot>

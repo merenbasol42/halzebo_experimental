@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <xacro:property name="drive" value="$(arg drive)"/>
+
+    <gazebo>
+        <plugin filename="gz-sim-joint-state-publisher-system"
+                name="gz::sim::systems::JointStatePublisher">
+            <topic>amr/joint_states</topic>
+        </plugin>
+    </gazebo>
+
+    <xacro:if value="${drive == 'gz'}">
+        <gazebo>
+            <plugin filename="gz-sim-diff-drive-system"
+                    name="gz::sim::systems::DiffDrive">
+                <left_joint>wheel_left_joint</left_joint>
+                <right_joint>wheel_right_joint</right_joint>
+                <wheel_separation>${wheel_separation}</wheel_separation>
+                <wheel_radius>${wheel_radius}</wheel_radius>
+                <topic>amr/cmd_vel</topic>
+                <odom_topic>amr/odom</odom_topic>
+                <tf_topic>amr/tf</tf_topic>
+                <frame_id>odom</frame_id>
+                <child_frame_id>base_footprint</child_frame_id>
+                <odom_publish_frequency>50</odom_publish_frequency>
+            </plugin>
+        </gazebo>
+    </xacro:if>
+
+    <xacro:if value="${drive == 'halzebo'}">
+        <gazebo>
+            <plugin filename="halzebo-system" name="halzebo::System"/>
+        </gazebo>
+    </xacro:if>
+
+</robot>

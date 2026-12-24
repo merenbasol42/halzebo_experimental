@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <xacro:property name="lidar_radius" value="0.035"/>
+    <xacro:property name="lidar_height" value="0.04"/>
+
+    <xacro:cylinder_link name="lidar_link" mass="0.15"
+        radius="${lidar_radius}" length="${lidar_height}" material="black"/>
+    <joint name="chassis_to_lidar" type="fixed">
+        <origin xyz="0 0 ${chassis_z/2.0 + lidar_height/2.0}"/>
+        <parent link="chassis"/>
+        <child link="lidar_link"/>
+    </joint>
+
+    <gazebo reference="lidar_link">
+        <sensor name="lidar" type="gpu_lidar">
+            <topic>amr/scan</topic>
+            <gz_frame_id>lidar_link</gz_frame_id>
+            <update_rate>10</update_rate>
+            <always_on>true</always_on>
+            <visualize>true</visualize>
+            <lidar>
+                <scan>
+                    <horizontal>
+                        <samples>360</samples>
+                        <min_angle>${-pi}</min_angle>
+                        <max_angle>${pi}</max_angle>
+                    </horizontal>
+                </scan>
+                <range>
+                    <min>0.10</min>
+                    <max>10.0</max>
+                    <resolution>0.01</resolution>
+                </range>
+            </lidar>
+        </sensor>
+    </gazebo>
+
+</robot>

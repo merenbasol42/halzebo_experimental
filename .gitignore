@@ -1,0 +1,14 @@
+# colcon
+build/
+install/
+log/
+
+# Python
+__pycache__/
+*.pyc
+
+# PlatformIO
+.pio/
+
+# Editör
+.vscode/
