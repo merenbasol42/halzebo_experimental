@@ -16,7 +16,8 @@
     <xacro:property name="wheel_separation" value="${chassis_y + wheel_width + 2*wheel_gap}"/>
 
     <xacro:property name="caster_radius" value="${ground_clearance / 2.0}"/>
-    <xacro:property name="caster_x" value="${chassis_x/2.0 - 0.04}"/>
+    <!-- Sarhoş tekerleklerin gövde kenarından içeri mesafesi -->
+    <xacro:property name="caster_inset" value="0.04"/>
 
     <!-- base_footprint: yerde. base_link: tekerlek ekseninde. -->
     <link name="base_footprint"/>
@@ -37,10 +38,16 @@
         <child link="chassis"/>
     </joint>
 
+    <!-- Geniş silindir yere iç kenarından basar ve etkin tekerlek aralığını
+         wheel_width kadar daraltır (robot odometriden %10 fazla dönüyordu).
+         İnce çarpışma diski teması tekerleğin ortasında tutar. -->
+    <xacro:property name="wheel_collision_width" value="0.002"/>
+
     <!-- Joint z ekseni robotun +y'sine bakar: pozitif hız = ileri. -->
     <xacro:macro name="wheel" params="side sign">
         <xacro:cylinder_link name="wheel_${side}" mass="${wheel_mass}"
-            radius="${wheel_radius}" length="${wheel_width}" material="black"/>
+            radius="${wheel_radius}" length="${wheel_width}"
+            collision_length="${wheel_collision_width}" material="black"/>
         <joint name="wheel_${side}_joint" type="continuous">
             <origin xyz="0 ${sign * wheel_separation/2.0} 0" rpy="${-pi/2.0} 0 0"/>
             <parent link="base_link"/>
@@ -51,21 +58,25 @@
     <xacro:wheel side="left" sign="1"/>
     <xacro:wheel side="right" sign="-1"/>
 
-    <xacro:macro name="caster" params="side sign">
-        <xacro:sphere_link name="caster_${side}" mass="0.05"
+    <xacro:macro name="caster" params="corner x_sign y_sign">
+        <xacro:sphere_link name="caster_${corner}" mass="0.05"
             radius="${caster_radius}" material="gray"/>
-        <joint name="base_link_to_caster_${side}" type="fixed">
-            <origin xyz="${sign * caster_x} 0 ${caster_radius - wheel_radius}"/>
+        <joint name="base_link_to_caster_${corner}" type="fixed">
+            <origin xyz="${x_sign * (chassis_x/2.0 - caster_inset)}
+                         ${y_sign * (chassis_y/2.0 - caster_inset)}
+                         ${caster_radius - wheel_radius}"/>
             <parent link="base_link"/>
-            <child link="caster_${side}"/>
+            <child link="caster_${corner}"/>
         </joint>
         <!-- Sürtünmesiz: dönüşlerde sarhoş tekerleğin direncini yok sayar. -->
-        <gazebo reference="caster_${side}">
+        <gazebo reference="caster_${corner}">
             <mu1>0.0</mu1>
             <mu2>0.0</mu2>
         </gazebo>
     </xacro:macro>
-    <xacro:caster side="front" sign="1"/>
-    <xacro:caster side="rear" sign="-1"/>
+    <xacro:caster corner="front_left" x_sign="1" y_sign="1"/>
+    <xacro:caster corner="front_right" x_sign="1" y_sign="-1"/>
+    <xacro:caster corner="rear_left" x_sign="-1" y_sign="1"/>
+    <xacro:caster corner="rear_right" x_sign="-1" y_sign="-1"/>
 
 </robot>
