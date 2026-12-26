@@ -33,6 +33,9 @@ def generate_launch_description():
             executable="robot_state_publisher",
             parameters=[{
                 "robot_description": ParameterValue(robot_description, value_type=str),
+                # Üst sınır. Varsayılanı (20) joint_states'in (50 Hz) çoğunu atlar ve
+                # tekerlekler RViz'de gövdenin gerisinde kalır
+                "publish_frequency": 100.0,
             }],
         ),
     ])
