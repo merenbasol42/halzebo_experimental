@@ -1,0 +1,51 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <xacro:property name="camera_x" value="0.02"/>
+    <xacro:property name="camera_y" value="0.06"/>
+    <xacro:property name="camera_z" value="0.02"/>
+
+    <!-- Gövdenin ön yüzünde, üst kenara yakın; ileri bakar -->
+    <xacro:box_link name="camera_link" mass="0.05"
+        x="${camera_x}" y="${camera_y}" z="${camera_z}" material="black">
+        <origin xyz="0 0 0"/>
+    </xacro:box_link>
+    <joint name="chassis_to_camera" type="fixed">
+        <origin xyz="${chassis_x/2.0 + camera_x/2.0} 0 ${chassis_z/2.0 - 0.02}"/>
+        <parent link="chassis"/>
+        <child link="camera_link"/>
+    </joint>
+
+    <!-- Görüntü ekseni: z ileri, x sağ, y aşağı (ROS ve OpenCV düzeni) -->
+    <link name="camera_optical_link"/>
+    <joint name="camera_to_optical" type="fixed">
+        <origin rpy="${-pi/2.0} 0 ${-pi/2.0}"/>
+        <parent link="camera_link"/>
+        <child link="camera_optical_link"/>
+    </joint>
+
+    <gazebo reference="camera_link">
+        <sensor name="camera" type="camera">
+            <!-- Mercek kutunun ön yüzünde; ortasında olsaydı kendi kutusunun içini görürdü -->
+            <pose>${camera_x/2.0 + 0.001} 0 0 0 0 0</pose>
+            <topic>camera/image_raw</topic>
+            <gz_frame_id>camera_optical_link</gz_frame_id>
+            <update_rate>15</update_rate>
+            <always_on>true</always_on>
+            <camera>
+                <camera_info_topic>camera/camera_info</camera_info_topic>
+                <horizontal_fov>1.2</horizontal_fov>
+                <image>
+                    <width>640</width>
+                    <height>480</height>
+                    <format>R8G8B8</format>
+                </image>
+                <clip>
+                    <near>0.02</near>
+                    <far>30.0</far>
+                </clip>
+            </camera>
+        </sensor>
+    </gazebo>
+
+</robot>

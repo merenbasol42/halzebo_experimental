@@ -1,4 +1,4 @@
-"""Kasva'nın MCU kodu Gazebo'da: seri porttan komut verilir, gerçek konum ile MCU'nun
+"""Test AMR'sinin MCU kodu Gazebo'da: seri porttan komut verilir, gerçek konum ile MCU'nun
 odometrisi karşılaştırılır.
 
 ROS düğümü ve pencere yoktur. Gazebo testin içinde adım adım ilerletildiği için komutlar hep
@@ -10,17 +10,14 @@ import math
 import os
 from pathlib import Path
 import struct
-import sys
 import time
 
-from ament_index_python.packages import get_package_share_directory
 import gz.math7  # noqa: F401  world_pose'un döndürdüğü tip burada tanımlı
 from gz.sim8 import Link, Model, TestFixture, World, world_entity
 import pytest
+import xacro
 
 PACKAGE = Path(__file__).parents[1]
-sys.path.insert(0, str(PACKAGE / "scripts"))
-from kasva_urdf import kasva_urdf  # noqa: E402
 
 WORLD = """<?xml version="1.0"?>
 <sdf version="1.10"><world name="test">
@@ -31,12 +28,8 @@ WORLD = """<?xml version="1.0"?>
   <model name="ground"><static>true</static><link name="link"><collision name="collision">
     <geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry>
   </collision></link></model>
-  <include><uri>file://{urdf}</uri><name>kasva</name><pose>0 0 0.01 0 0 0</pose></include>
+  <include><uri>file://{urdf}</uri><name>amr</name><pose>0 0 0.01 0 0 0</pose></include>
 </world></sdf>"""
-
-# Kasva'nın görsel modelleri: package://kasva_description/...
-os.environ["GZ_SIM_RESOURCE_PATH"] = str(
-    Path(get_package_share_directory("kasva_description")).parent)
 
 COMMAND_PERIOD = 0.05
 ODOMETRY = struct.Struct("<I5f")
@@ -65,15 +58,16 @@ def run(folder, sequence):
     Her adımın gerçek (x, y, yaw) konumunu ve MCU'nun odometri iletilerini döndürür.
     """
     serial = folder / "mcu"
-    urdf = folder / "kasva.urdf"
-    urdf.write_text(kasva_urdf(serial, PACKAGE / "config" / "halzebo.yaml"))
+    urdf = folder / "amr.urdf"
+    urdf.write_text(xacro.process_file(str(PACKAGE / "urdf" / "amr.urdf.xacro"), mappings={
+        "serial": str(serial), "config": str(PACKAGE / "config" / "halzebo.yaml")}).toxml())
     world = folder / "world.sdf"
     world.write_text(WORLD.format(urdf=urdf))
     fixture = TestFixture(str(world))
     poses = []
 
     def record(_info, ecm):
-        model = Model(World(world_entity(ecm)).model_by_name(ecm, "kasva"))
+        model = Model(World(world_entity(ecm)).model_by_name(ecm, "amr"))
         pose = Link(model.link_by_name(ecm, "base_footprint")).world_pose(ecm)
         poses.append((pose.x(), pose.y(), pose.yaw()))
 

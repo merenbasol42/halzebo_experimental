@@ -1,10 +1,10 @@
-"""Kasva'yı, tekerleklerini Gazebo ya da Halzebo sürerek simülasyonda başlatır.
+"""Test AMR'sini, tekerleklerini Halzebo ya da Gazebo sürerek simülasyonda başlatır.
 
-Dünyalar, köprü ayarı ve RViz düzeni kasva_simulate paketindendir::
+Örnekler::
 
-    ros2 launch kasva_halzebo gazebo.launch.py
-    ros2 launch kasva_halzebo gazebo.launch.py drive:=gz world:=factory
-    ros2 launch kasva_halzebo gazebo.launch.py headless:=true rviz:=false
+    ros2 launch test_amr sim.launch.py
+    ros2 launch test_amr sim.launch.py drive:=gz
+    ros2 launch test_amr sim.launch.py headless:=true rviz:=false
 """
 
 import os
@@ -30,13 +30,11 @@ from launch.substitutions import (
 )
 from launch_ros.actions import Node, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
-from launch_ros.substitutions import ExecutableInPackage
 
-KASVA = Path(get_package_share_directory("kasva_simulate"))
-KASVA_URDF = Path(get_package_share_directory("kasva_description")) / "urdf" / "kasva.urdf.xacro"
+SHARE = Path(get_package_share_directory("test_amr"))
 
 # Her çalıştırmada ayrı yol: aynı anda açık iki simülasyon birbirinin portunu almasın
-SERIAL_PORT = str(Path(tempfile.gettempdir()) / f"kasva-mcu-{os.getpid()}")
+SERIAL_PORT = str(Path(tempfile.gettempdir()) / f"test-amr-mcu-{os.getpid()}")
 
 NVIDIA_ENV = {
     "__NV_PRIME_RENDER_OFFLOAD": "1",
@@ -47,26 +45,24 @@ NVIDIA_ENV = {
 
 
 def generate_launch_description():
-    worlds = sorted(file.stem for file in (KASVA / "worlds").glob("*.sdf"))
+    worlds = sorted(file.stem for file in (SHARE / "worlds").glob("*.sdf"))
 
     use_halzebo = EqualsSubstitution(LaunchConfiguration("drive"), "halzebo")
     nvidia = IfCondition(LaunchConfiguration("nvidia"))
     server_only = IfElseSubstitution(
         LaunchConfiguration("headless"), "-s --headless-rendering ", "")
 
-    # drive:=gz iken Kasva'nın kendi URDF'i hiç değişmeden kullanılır
-    robot_description = Command([IfElseSubstitution(
-        use_halzebo,
-        [ExecutableInPackage("kasva_urdf.py", "kasva_halzebo"), " --serial ", SERIAL_PORT],
-        f"xacro {KASVA_URDF}")])
+    robot_description = Command([
+        f"xacro {SHARE / 'urdf' / 'amr.urdf.xacro'} serial:={SERIAL_PORT} drive:=",
+        LaunchConfiguration("drive")])
 
     return LaunchDescription([
         DeclareLaunchArgument(
             "drive", default_value="halzebo", choices=["halzebo", "gz"],
             description="Tekerlekleri kim sürüyor: MCU kodu (halzebo) ya da DiffDrive (gz)"),
         DeclareLaunchArgument(
-            "world", default_value="warehouse", choices=worlds,
-            description="Gazebo dünyası (kasva_simulate/worlds)"),
+            "world", default_value="room", choices=worlds,
+            description="Gazebo dünyası (worlds/)"),
         DeclareLaunchArgument(
             "headless", default_value="false", choices=["true", "false"],
             description="true ise Gazebo arayüzü açılmaz"),
@@ -80,7 +76,7 @@ def generate_launch_description():
         # Süreçler ortamı başlarken okur; bu yüzden hepsinden önce gelmeli.
         *[SetEnvironmentVariable(name, value, condition=nvidia)
           for name, value in NVIDIA_ENV.items()],
-        # Kasva'nın launch dosyasındaki gibi: çok ağ arayüzü olan makinelerde Gazebo'nun
+        # Çok ağ arayüzü olan makinelerde Gazebo'nun
         # iç bağlantıları eksik kurulabiliyor
         SetEnvironmentVariable(
             "GZ_IP", EnvironmentVariable("GZ_IP", default_value="127.0.0.1")),
@@ -94,7 +90,7 @@ def generate_launch_description():
             launch_arguments={
                 "gz_args": ["-r -v 3 ", server_only,
                             PathJoinSubstitution(
-                                [str(KASVA), "worlds", [LaunchConfiguration("world"), ".sdf"]])],
+                                [str(SHARE), "worlds", [LaunchConfiguration("world"), ".sdf"]])],
                 "on_exit_shutdown": "true",
             }.items(),
         ),
@@ -108,7 +104,7 @@ def generate_launch_description():
         Node(
             package="ros_gz_sim",
             executable="create",
-            arguments=["-topic", "robot_description", "-name", "kasva", "-z", "0.01"],
+            arguments=["-topic", "robot_description", "-name", "amr", "-z", "0.01"],
             output="screen",
         ),
         # Köprüdeki cmd_vel, odom ve tf satırları halzebo kipinde boşta kalır: Gazebo
@@ -116,7 +112,7 @@ def generate_launch_description():
         Node(
             package="ros_gz_bridge",
             executable="parameter_bridge",
-            parameters=[{"config_file": str(KASVA / "config" / "bridge.yaml")}],
+            parameters=[{"config_file": str(SHARE / "config" / "bridge.yaml")}],
             output="screen",
         ),
         Node(
@@ -125,7 +121,7 @@ def generate_launch_description():
             arguments=["/camera/image_raw"],
         ),
         Node(
-            package="kasva_halzebo",
+            package="test_amr",
             executable="edge_bridge",
             parameters=[{"port": SERIAL_PORT}],
             output="screen",
@@ -134,7 +130,7 @@ def generate_launch_description():
         Node(
             package="rviz2",
             executable="rviz2",
-            arguments=["-d", str(KASVA / "rviz" / "sim.rviz")],
+            arguments=["-d", str(SHARE / "rviz" / "sim.rviz")],
             condition=IfCondition(LaunchConfiguration("rviz")),
         ),
     ])

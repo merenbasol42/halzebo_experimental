@@ -1,11 +1,11 @@
 /// @file robot.h
-/// @brief Kasva'nın MCU'daki sabitleri. Birimler: metre, saniye, radyan.
+/// @brief Test AMR'sinin MCU'daki sabitleri. Birimler: metre, saniye, radyan.
 ///
-/// Ölçüler kasva_description'daki URDF ile; kablolama, motor ve enkoder değerleri
-/// config/halzebo.yaml ile aynı olmalıdır. Ayrışırlarsa test_kasva.py başarısız olur.
+/// Ölçüler urdf/base.xacro ile; kablolama, motor ve enkoder değerleri
+/// config/halzebo.yaml ile aynı olmalıdır. Ayrışırlarsa test_simulation.py başarısız olur.
 
-#ifndef KASVA_ROBOT_H
-#define KASVA_ROBOT_H
+#ifndef TEST_AMR_ROBOT_H
+#define TEST_AMR_ROBOT_H
 
 // Tekerlekler; enkoder numaraları da bunlardır
 #define LEFT 0
@@ -18,12 +18,12 @@
 #define RIGHT_DIR_PIN 1
 
 // Ölçüler
-#define WHEEL_RADIUS 0.08f
-#define WHEEL_SEPARATION 0.494f
+#define WHEEL_RADIUS 0.07f
+#define WHEEL_SEPARATION 0.32f
 #define TICKS_PER_REV 40000.0f
 
-// Sürüş sınırları; ivmeler kasva_description'daki DiffDrive ile aynı
-#define MAX_WHEEL_SPEED 15.0f  // rad/s (1.2 m/s); üstünde motorun denetim payı kalmıyor
+// Sürüş sınırları; ivmeler urdf/gazebo.xacro'daki DiffDrive ile aynı
+#define MAX_WHEEL_SPEED 15.0f  // rad/s (1.05 m/s); üstünde motorun denetim payı kalmıyor
 #define LINEAR_ACCELERATION 1.5f
 #define LINEAR_DECELERATION 3.0f
 #define ANGULAR_ACCELERATION 8.0f
@@ -32,13 +32,13 @@
 #define NO_LOAD_SPEED 20.0f  // rad/s
 #define SPEED_KP 0.2f
 #define SPEED_KI 1.0f
-// rad/s² başına duty: robotun bir tekerleğe düşen ataleti (0.125 kg m²) / durma torku (12 Nm).
-// Yüksüz robota göredir; olmayınca integral ivmelenirken birikip duruşu aştırıyor.
-#define ACCELERATION_GAIN 0.0104f
+// rad/s² başına duty: robotun bir tekerleğe düşen ataleti (0.019 kg m²) / durma torku (2 Nm).
+// Olmayınca integral ivmelenirken birikip duruşu aştırıyor.
+#define ACCELERATION_GAIN 0.0093f
 
 #define ODOMETRY_PERIOD_US 20000u
 // Bu süre komut gelmezse dur. Klavyede basılı tutulan tuş 0.5 s sonra yinelenmeye başlar;
 // daha kısa olursa klavyeyle sürerken robot kalkışta takılır.
 #define COMMAND_TIMEOUT_US 600000u
 
-#endif  // KASVA_ROBOT_H
+#endif  // TEST_AMR_ROBOT_H

@@ -67,7 +67,7 @@ struct GazeboBoard {
 }  // namespace halzebo
 
 /// `Application<Board>` sınıfını eklentinin yükleyeceği uygulama yapar. Uygulamanın şablon
-/// adı verilir: HALZEBO_APP(kasva::App, halzebo::GazeboBoard). Tek bir .cpp'de bulunmalıdır.
+/// adı verilir: HALZEBO_APP(my_robot::App, halzebo::GazeboBoard). Tek bir .cpp'de bulunmalıdır.
 #define HALZEBO_APP(Application, Board)                                                 \
     extern "C" __attribute__((visibility("default"))) halzebo_app_t halzebo_bind_v2(    \
         const halzebo_host_t* host)                                                     \

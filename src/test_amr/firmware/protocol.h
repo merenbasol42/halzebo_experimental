@@ -5,8 +5,8 @@
 /// Yük, aşağıdaki yapıların bellekteki hâlidir: iki taraf da little-endian ve IEEE 754
 /// float kullanmalıdır (ARM Cortex-M, ESP32, x86, arm64 öyledir).
 
-#ifndef KASVA_PROTOCOL_H
-#define KASVA_PROTOCOL_H
+#ifndef TEST_AMR_PROTOCOL_H
+#define TEST_AMR_PROTOCOL_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -60,4 +60,4 @@ bool frame_read(const frame_parser_t* parser, uint8_t type, void* payload, uint8
 }
 #endif
 
-#endif  // KASVA_PROTOCOL_H
+#endif  // TEST_AMR_PROTOCOL_H

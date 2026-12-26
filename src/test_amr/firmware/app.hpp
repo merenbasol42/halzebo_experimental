@@ -1,5 +1,5 @@
 /// @file app.hpp
-/// @brief Kasva'nın sürüş yazılımı: hız komutunu tekerlek hızlarına çevirir, iki tekeri
+/// @brief Test AMR'sinin sürüş yazılımı: hız komutunu tekerlek hızlarına çevirir, iki tekeri
 ///        PI ile sürer, enkoderlerden odometri üretir.
 ///
 /// Gerçek MCU'da da bu dosya, değişmeden derlenir; donanıma yalnızca Board ile erişir (hal.hpp).
@@ -13,7 +13,7 @@
 #include "protocol.h"
 #include "robot.h"
 
-namespace kasva {
+namespace test_amr {
 
 template <class Board>
 class App {
@@ -189,4 +189,4 @@ private:
     State state_{};
 };
 
-}  // namespace kasva
+}  // namespace test_amr

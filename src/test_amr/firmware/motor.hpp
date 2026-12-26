@@ -9,7 +9,7 @@
 #include "halzebo/hal.hpp"
 #include "robot.h"
 
-namespace kasva {
+namespace test_amr {
 
 struct MotorPins {
     std::uint8_t pwm;
@@ -30,4 +30,4 @@ void set_motor_duty(halzebo::Hal<Derived>& hal, std::uint8_t motor, float duty)
     hal.pwm_write(kMotorPins[motor].pwm, std::fabs(duty));
 }
 
-}  // namespace kasva
+}  // namespace test_amr

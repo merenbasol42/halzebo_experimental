@@ -1,4 +1,4 @@
-/// Kasva'nın MCU kodu, Gazebo olmadan. HAL'i buradaki basit bir robot karşılar:
+/// Test AMR'sinin MCU kodu, Gazebo olmadan. HAL'i buradaki basit bir robot karşılar:
 /// "aynı kod, iki ortam"ın ikincisi.
 
 #include <algorithm>
@@ -20,8 +20,8 @@ namespace {
 
 /// Kaymayan iki teker, PWM+DIR sürücülü ve doğrusal hız-tork eğrili iki motor.
 struct FakeRobot : halzebo::Hal<FakeRobot> {
-    static constexpr double kStallTorque = 12.0;
-    static constexpr double kInertia = 0.125;  // robotun bir tekerleğe düşen payı
+    static constexpr double kStallTorque = 2.0;
+    static constexpr double kInertia = 0.0186;  // robotun bir tekerleğe düşen payı
 
     std::uint32_t time_us_now = 0;
     std::int32_t first_ticks = 0;
@@ -93,7 +93,7 @@ class Firmware : public testing::Test {
 protected:
     TestBoard board;
     FakeRobot& robot = board.hal;
-    kasva::App<TestBoard> app{board};
+    test_amr::App<TestBoard> app{board};
 
     void SetUp() override { app.init(); }
 

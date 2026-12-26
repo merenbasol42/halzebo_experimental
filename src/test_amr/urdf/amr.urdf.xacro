@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="amr">
+
+    <!-- Tekerlekleri kim sürüyor?
+           halzebo : robotun kendi MCU kodu (firmware/)
+           gz      : Gazebo'nun hazır DiffDrive eklentisi (karşılaştırma referansı) -->
+    <xacro:arg name="drive" default="halzebo"/>
+    <!-- Yalnızca halzebo kipinde: yapılandırma dosyası ve MCU'nun açacağı seri port -->
+    <xacro:arg name="config" default="$(find test_amr)/config/halzebo.yaml"/>
+    <xacro:arg name="serial" default="/tmp/test-amr-mcu"/>
+
+    <xacro:include filename="common.xacro"/>
+    <xacro:include filename="base.xacro"/>
+    <xacro:include filename="lidar.xacro"/>
+    <xacro:include filename="camera.xacro"/>
+    <xacro:include filename="gazebo.xacro"/>
+
+</robot>

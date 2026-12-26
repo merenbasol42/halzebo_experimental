@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(kasva_halzebo C CXX)
+project(test_amr C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
@@ -18,17 +18,17 @@ set_source_files_properties(firmware/gazebo_main.cpp firmware/protocol.c PROPERT
   COMPILE_OPTIONS "-Wconversion;-Wdouble-promotion;-Wshadow")
 
 # Aynı MCU kodu burada Gazebo için, test/CMakeLists.txt içinde sahte HAL ile derlenir
-halzebo_add_app(kasva_mcu firmware/gazebo_main.cpp firmware/protocol.c)
+halzebo_add_app(test_amr_mcu firmware/gazebo_main.cpp firmware/protocol.c)
 
 add_executable(edge_bridge src/edge_bridge.cpp firmware/protocol.c)
 target_include_directories(edge_bridge PRIVATE firmware)
 target_link_libraries(edge_bridge PRIVATE
   ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} rclcpp::rclcpp tf2_ros::tf2_ros)
 
-install(TARGETS kasva_mcu LIBRARY DESTINATION lib)
+install(TARGETS test_amr_mcu LIBRARY DESTINATION lib)
 install(TARGETS edge_bridge DESTINATION lib/${PROJECT_NAME})
-install(PROGRAMS scripts/kasva_urdf.py DESTINATION lib/${PROJECT_NAME})
-install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/teleop.py DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY config launch rviz urdf worlds DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   add_subdirectory(test)

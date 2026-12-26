@@ -4,48 +4,49 @@ Bu repo, Halzebo'nun geliştirilmesi ve denenmesi için oluşturulmuş bir çal�
 
 ## Çalışma alanı
 
-Repo kökü doğrudan bir colcon çalışma alanıdır (ROS 2 Jazzy, Gazebo Harmonic). Deneme robotu
-[Kasva](https://github.com/merenbasol42/kasva_ws)'dır; modeli ve dünyaları kendi reposundan gelir.
+Repo kökü doğrudan bir colcon çalışma alanıdır (ROS 2 Jazzy, Gazebo Harmonic) ve
+başka bir repoya ihtiyaç duymaz. Deneme robotu `test_amr`'dir: dikdörtgen gövdeli, iki tahrik ve dört
+avare tekerlekli, lidarlı ve kameralı basit bir AMR.
 
 | Paket | Görevi |
 |---|---|
 | `src/halzebo` | HAL arayüzü (`hal.hpp`) ve MCU kodunu çalıştıran Gazebo eklentisi. Robottan habersizdir. |
-| `src/kasva_halzebo` | Kasva'nın MCU kodu (`firmware/`), motor ve enkoder yapılandırması (`config/`), ROS köprüsü ve launch dosyası |
+| `src/test_amr` | Test robotu: modeli (`urdf/`), dünyası (`worlds/`), MCU kodu (`firmware/`), motor ve enkoder yapılandırması (`config/`), ROS köprüsü ve launch dosyası |
 
-`kasva_halzebo`, `halzebo`'yu kullanabilir, tersi olmaz. Halzebo olgunlaştığında kendi reposuna böyle taşınabilecek.
+`test_amr`, `halzebo`'yu kullanabilir, tersi olmaz. Halzebo olgunlaştığında kendi reposuna böyle taşınabilecek.
 
 ### Kurulum
 
-Önce Kasva derlenir, sonra bu çalışma alanı onun üstüne kurulur. İki repo yan yana durmalıdır:
-
 ```bash
-git clone https://github.com/merenbasol42/kasva_ws.git ../kasva_ws    # yoksa
 source /opt/ros/jazzy/setup.bash
-(cd ../kasva_ws && rosdep install --from-paths src --ignore-src -r -y && colcon build --symlink-install)
-
-source ../kasva_ws/install/setup.bash
 rosdep install --from-paths src --ignore-src -y
 colcon build --symlink-install
 ```
 
 ### Çalıştırma
 
-Her yeni terminalde `source install/setup.bash`; `kasva_ws`'yi de kendisi yükler.
+Her yeni terminalde önce `source install/setup.bash`.
 
 ```bash
-ros2 launch kasva_halzebo gazebo.launch.py
-ros2 run teleop_twist_keyboard teleop_twist_keyboard   # başka bir terminalde
+ros2 launch test_amr sim.launch.py
+ros2 run test_amr teleop.py   # başka bir terminalde
 ```
 
-Tuşu basılı tutun: MCU kodu 0.6 saniye komut almazsa robotu durdurur (`drive:=gz` durdurmaz).
+Açılan pencere seçiliyken robot `W` `A` `S` `D` ile sürülür: tuşlar birlikte basılabilir (`W`+`A` yay çizer),
+`Shift` hızlandırır, bırakınca robot durur. Hızlar parametredir: `--ros-args -p linear:=0.3 -p angular:=0.8`.
+
+MCU kodu 0.6 saniye komut almazsa robotu kendisi de durdurur (`drive:=gz` durdurmaz).
 
 | Launch argümanı | Varsayılan | Açıklama |
 |---|---|---|
-| `drive` | `halzebo` | Tekerlekleri kim sürüyor: `halzebo` (Kasva'nın MCU kodu) veya karşılaştırma için `gz` (Gazebo'nun hazır DiffDrive eklentisi) |
-| `world` | `warehouse` | `kasva_simulate` paketindeki dünya: `warehouse`, `factory`, `highbay`, `shipping` |
+| `drive` | `halzebo` | Tekerlekleri kim sürüyor: `halzebo` (robotun MCU kodu) veya karşılaştırma için `gz` (Gazebo'nun hazır DiffDrive eklentisi) |
+| `world` | `room` | `src/test_amr/worlds` altındaki dünya; oraya eklenen her `.sdf`, yeniden derleyince seçilebilir |
 | `headless` | `false` | `true` ise Gazebo arayüzü açılmaz |
 | `rviz` | `true` | `false` ise RViz açılmaz |
 | `nvidia` | `false` | `true` ise Gazebo ve RViz NVIDIA kartında çizilir (çift ekran kartlı bilgisayarlar için) |
+
+Robotun konuları: `/cmd_vel` (giriş), `/odom`, `/scan`, `/camera/image_raw`, `/camera/camera_info`,
+`/joint_states`.
 
 ### Test
 
@@ -53,18 +54,18 @@ Tuşu basılı tutun: MCU kodu 0.6 saniye komut almazsa robotu durdurur (`drive:
 colcon test && colcon test-result --verbose
 ```
 
-MCU kodu iki ayrı ortamda denenir: `test_firmware` Gazebo'suz, sahte bir HAL ile; `test_kasva.py`
-Gazebo'da, Kasva'nın üstünde. İkisi de pencere ve donanım istemez.
+MCU kodu iki ayrı ortamda denenir: `test_firmware` Gazebo'suz, sahte bir HAL ile; `test_simulation.py`
+Gazebo'da, robotun üstünde. İkisi de pencere ve donanım istemez.
 
 ### MCU kodunu değiştirmek
 
-`src/kasva_halzebo/firmware/app.hpp` uygulamanın kendisidir, donanıma yalnızca
+`src/test_amr/firmware/app.hpp` uygulamanın kendisidir, donanıma yalnızca
 [`hal.hpp`](src/halzebo/include/halzebo/hal.hpp) ile erişir. Değiştirip yeniden derleyin, simülasyonu
 yeniden başlatın. Motorların ve enkoderlerin hangi eklemde olduğu, motor
-sürücülerinin pinleri ve motor sınırları `src/kasva_halzebo/config/halzebo.yaml` içindedir.
+sürücülerinin pinleri ve motor sınırları `src/test_amr/config/halzebo.yaml` içindedir.
 
 Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için simülasyonu `headless:=true` ile
-açın, `sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break kasva::App::step` ve `continue` yazın.
+açın, `sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break test_amr::App::step` ve `continue` yazın.
 
 ### Aynı kodu gerçek karta taşımak
 
@@ -86,9 +87,9 @@ struct EspBoard { EspHal hal; };
 Hangi kartın kullanılacağını yalnızca giriş dosyası söyler:
 
 ```cpp
-HALZEBO_APP(kasva::App, halzebo::GazeboBoard)         // Gazebo: firmware/gazebo_main.cpp
+HALZEBO_APP(test_amr::App, halzebo::GazeboBoard)         // Gazebo: firmware/gazebo_main.cpp
 
-static EspBoard board; static kasva::App app{board};  // ESP32: açılışta app.init(), her 10 ms'de app.step()
+static EspBoard board; static test_amr::App app{board};  // ESP32: açılışta app.init(), her 10 ms'de app.step()
 ```
 
 ESP32 örneği arayüzü gösteren bir taslaktır; depoda çalışan bir `EspHal` henüz yok.
@@ -102,7 +103,7 @@ Halzebo'yu değiştirmeniz gerekmez. Sensörün simülasyonda ne kadar ayrıntı
 ```yaml
 inputs:
   - {pin: 4, joint: lift_joint, above: 0.30}   # konum 0.30'u geçince yüksek (tersi: below)
-  - {pin: 5, topic: /kasva/estop}              # gz topic -t /kasva/estop -m gz.msgs.Boolean -p 'data: true'
+  - {pin: 5, topic: /amr/estop}                # gz topic -t /amr/estop -m gz.msgs.Boolean -p 'data: true'
 ```
 
 **2. Ölçen sensör (IMU, mesafe...):** Gazebo'dan okuyan bir sınıf yazıp karta eklenir. IMU hazırdır,
@@ -131,7 +132,7 @@ ise derleyici denetleyemez, `ImuSample` gibi ortak bir yapıda belirtin.
 
 ### Kendi robotunuz
 
-Kendi robotunuz için `kasva_halzebo` örnek alınabilir: uygulama CMake'te `halzebo_add_app` ile
+Kendi robotunuz için `test_amr` örnek alınabilir: uygulama CMake'te `halzebo_add_app` ile
 derlenir, eklenti robotun modeline `<plugin filename="halzebo-system" name="halzebo::System">`
 olarak eklenir. Kararlar ve nedenleri: [docs/tasarim.md](docs/tasarim.md).
 
@@ -144,7 +145,7 @@ Halzebo, mikrodenetleyici (MCU) yazılımını Gazebo simülasyonuna bağlamayı
 > **Durum:** Erken deneme. Aşağıda anlatılanlar hedeflerdir; bugün yalnızca ilk dilimi çalışıyor.
 >
 > - **Çalışıyor:** MCU kodu Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder, IMU ve anahtar okuyor, seri port üzerinden ROS 2 ile haberleşiyor; aynı kod Gazebo'suz da test ediliyor.
-> - **Henüz yok:** gerçek MCU'da çalışan HAL, CAN, I2C ve analog giriş, Kasva'nın lift'i, aynı uygulamayı birden çok robotta çalıştırma, bloklayan (`while(1)`, `delay`) MCU kodu.
+> - **Henüz yok:** gerçek MCU'da çalışan HAL, CAN, I2C ve analog giriş, aynı uygulamayı birden çok robotta çalıştırma, bloklayan (`while(1)`, `delay`) MCU kodu.
 
 ## Neden?
 

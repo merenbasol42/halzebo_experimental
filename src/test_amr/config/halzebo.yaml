@@ -1,0 +1,27 @@
+# Test AMR'sinin MCU'su: hangi uygulama çalışır, motorlar ve enkoderler hangi eklemdedir.
+# Uygulama motora PWM kanalı ve yön pininin numarasıyla, enkodere listedeki sırasıyla
+# (0: sol, 1: sağ) erişir; numaralar firmware/robot.h ile aynı olmalıdır.
+#
+# Gerçek bir robot yok: motor ve enkoder değerleri 7 kg'lık bir robot için makul varsayımlardır.
+
+app: libtest_amr_mcu.so
+period_us: 10000          # step() aralığı; Gazebo'nun fizik adımının tam katı olmalı
+
+# Değerler tekerlektedir (redüktörden sonra) ve tam pil gerilimi içindir
+motors:
+  - joint: wheel_left_joint
+    driver: {type: pwm_dir, pwm: 0, dir: 0}
+    stall_torque: 2.0     # Nm, dururken
+    no_load_speed: 20.0   # rad/s, yüksüz (yerde 1.4 m/s)
+    max_torque: 1.5       # Nm, sürücünün akım sınırı
+  - joint: wheel_right_joint
+    driver: {type: pwm_dir, pwm: 1, dir: 1}
+    stall_torque: 2.0
+    no_load_speed: 20.0
+    max_torque: 1.5
+
+encoders:
+  - joint: wheel_left_joint
+    ticks_per_rev: 40000  # tekerleğin bir turunda
+  - joint: wheel_right_joint
+    ticks_per_rev: 40000
