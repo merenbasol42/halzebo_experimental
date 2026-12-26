@@ -6,13 +6,14 @@
 /// yazılmaz, SDF ve yapılandırma dosyası üzerinden gelir:
 ///
 ///     <plugin filename="halzebo-system" name="halzebo::System">
-///       <config>/yol/halzebo.yaml</config>
+///       <config>halzebo.yaml</config>     (göreli yol, bu model dosyasının klasörüne göredir)
 ///       <serial>/tmp/robot-mcu</serial>   (isteğe bağlı: Edge'in açacağı seri port)
 ///     </plugin>
 
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -24,13 +25,19 @@
 
 #include <gz/common/Console.hh>
 #include <gz/msgs/boolean.pb.h>
+#include <gz/msgs/visual.pb.h>
 #include <gz/plugin/Register.hh>
+#include <gz/sim/Conversions.hh>
+#include <gz/sim/Link.hh>
 #include <gz/sim/Model.hh>
 #include <gz/sim/System.hh>
 #include <gz/sim/components/JointForceCmd.hh>
 #include <gz/sim/components/JointPosition.hh>
 #include <gz/sim/components/JointVelocity.hh>
+#include <gz/sim/components/Material.hh>
 #include <gz/sim/components/Name.hh>
+#include <gz/sim/components/SourceFilePath.hh>
+#include <gz/sim/components/VisualCmd.hh>
 #include <gz/transport/Node.hh>
 
 #include "App.hh"
@@ -66,6 +73,14 @@ struct Input {
     bool level = false;                 ///< MCU'nun gördüğü; adım içinde değişmez
 };
 
+struct Output {
+    bool level = false;
+    std::optional<bool> shown;  ///< Gazebo'da son gösterilen seviye
+    gz::sim::Entity visual = gz::sim::kNullEntity;
+    gz::msgs::Material material;  ///< Görselin model dosyasındaki malzemesi
+    gz::transport::Node::Publisher publisher;
+};
+
 /// Eklemin ilk serbestlik derecesi. Fizik ilk adımını atana dek değer yoktur, 0 sayılır.
 template <typename Component>
 double joint_value(const gz::sim::EntityComponentManager& ecm, gz::sim::Entity joint)
@@ -89,6 +104,41 @@ gz::sim::Entity find_joint(
     }
     throw std::runtime_error("'" + model.Name(ecm) + "' modelinde '" + name +
                              "' eklemi yok. Modeldeki eklemler: " + names);
+}
+
+gz::sim::Entity find_visual(
+    const gz::sim::Model& model, const gz::sim::EntityComponentManager& ecm,
+    const std::string& name)
+{
+    std::string names;
+    for (const auto link : model.Links(ecm)) {
+        for (const auto entity : gz::sim::Link(link).Visuals(ecm)) {
+            const auto visual =
+                ecm.ComponentData<gz::sim::components::Name>(entity).value_or("?");
+            if (visual == name) {
+                return entity;
+            }
+            names += (names.empty() ? "" : ", ") + visual;
+        }
+    }
+    throw std::runtime_error("'" + model.Name(ecm) + "' modelinde '" + name +
+                             "' görseli yok. Modeldeki görseller: " + names);
+}
+
+/// LED yanarken kendi rengiyle parlar, sönükken aynı rengin koyusudur.
+gz::msgs::Material lit(gz::msgs::Material material, bool on)
+{
+    const auto color = material.diffuse();
+    const auto scale = [&color](gz::msgs::Color& out, float factor) {
+        out.set_r(color.r() * factor);
+        out.set_g(color.g() * factor);
+        out.set_b(color.b() * factor);
+        out.set_a(color.a());
+    };
+    scale(*material.mutable_ambient(), on ? 1.0f : 0.2f);
+    scale(*material.mutable_diffuse(), on ? 1.0f : 0.2f);
+    scale(*material.mutable_emissive(), on ? 1.0f : 0.0f);
+    return material;
 }
 
 }  // namespace
@@ -128,12 +178,13 @@ public:
             read_sensors(ecm);
             app_->step();
             next_step_ += period_;
+            show_outputs(ecm);
         }
 
         // Uygulama seyrek çalışsa da motor modeli her fizik adımında güncel hızı görür
         for (const auto& motor : motors_) {
             const double duty =
-                pwm_dir_duty(pwm_.at(motor.driver.pwm), outputs_.at(motor.driver.dir));
+                pwm_dir_duty(pwm_.at(motor.driver.pwm), outputs_.at(motor.driver.dir).level);
             const double speed =
                 joint_value<gz::sim::components::JointVelocity>(ecm, motor.joint);
             ecm.SetComponentData<gz::sim::components::JointForceCmd>(
@@ -153,7 +204,10 @@ private:
             throw std::runtime_error("<config> eksik: yapılandırma dosyasının yolu yazılmalı");
         }
         model_ = model.Entity();
-        const Config config = load_config(sdf.Get<std::string>("config"));
+        // Mutlak yol, birleştirmede olduğu gibi kalır
+        const auto file = ecm.ComponentData<gz::sim::components::SourceFilePath>(model.Entity());
+        const auto folder = std::filesystem::path(file.value_or("")).parent_path();
+        const Config config = load_config((folder / sdf.Get<std::string>("config")).string());
         period_ = microseconds(config.period_us);
 
         for (const auto& motor : config.motors) {
@@ -161,7 +215,7 @@ private:
             ecm.CreateComponent(joint, gz::sim::components::JointVelocity());
             motors_.push_back({joint, motor.driver, motor.spec});
             pwm_[motor.driver.pwm] = 0.0;
-            outputs_[motor.driver.dir] = false;
+            outputs_[motor.driver.dir];
         }
         for (const auto& encoder : config.encoders) {
             const auto joint = find_joint(model, ecm, encoder.joint);
@@ -181,6 +235,21 @@ private:
                 }
             }
         }
+        for (const auto& config_output : config.outputs) {
+            auto& output = outputs_[config_output.pin];
+            if (!config_output.visual.empty()) {
+                output.visual = find_visual(model, ecm, config_output.visual);
+                output.material = gz::sim::convert<gz::msgs::Material>(
+                    ecm.ComponentData<gz::sim::components::Material>(output.visual)
+                        .value_or(sdf::Material()));
+            }
+            if (!config_output.topic.empty()) {
+                output.publisher = node_.Advertise<gz::msgs::Boolean>(config_output.topic);
+                if (!output.publisher) {
+                    throw std::runtime_error("'" + config_output.topic + "' konusu açılamadı");
+                }
+            }
+        }
         if (sdf.HasElement("serial")) {
             serial_ = std::make_unique<SerialPort>(sdf.Get<std::string>("serial"));
         }
@@ -190,7 +259,8 @@ private:
 
         gzmsg << "[halzebo] '" << model.Name(ecm) << "' modelinde " << config.app
               << " çalışıyor: " << motors_.size() << " motor, " << encoders_.size()
-              << " enkoder, " << inputs_.size() << " giriş, " << config.period_us
+              << " enkoder, " << inputs_.size() << " giriş, " << config.outputs.size()
+              << " çıkış, " << config.period_us
               << " us aralıkla." << std::endl;
     }
 
@@ -232,6 +302,29 @@ private:
         app_->update(&ecm, model_);
     }
 
+    void show_outputs(gz::sim::EntityComponentManager& ecm)
+    {
+        for (auto& [pin, output] : outputs_) {
+            if (output.shown == output.level) {
+                continue;
+            }
+            output.shown = output.level;
+            if (output.visual != gz::sim::kNullEntity) {
+                gz::msgs::Visual command;
+                command.set_id(output.visual);
+                *command.mutable_material() = lit(output.material, output.level);
+                ecm.SetComponentData<gz::sim::components::VisualCmd>(output.visual, command);
+                ecm.SetChanged(output.visual, gz::sim::components::VisualCmd::typeId,
+                               gz::sim::ComponentState::OneTimeChange);
+            }
+            if (output.publisher) {
+                gz::msgs::Boolean message;
+                message.set_data(output.level);
+                output.publisher.Publish(message);
+            }
+        }
+    }
+
     halzebo_host_t host()
     {
         // Uygulama yalnızca PreUpdate içinde, fizik ile aynı iş parçacığında çalışır;
@@ -243,15 +336,15 @@ private:
             if (const auto found = pwm.find(channel); found != pwm.end()) {
                 found->second = duty;
             } else {
-                static_cast<System*>(self)->warn_unwired("PWM kanalı", channel);
+                static_cast<System*>(self)->warn_unwired("PWM kanalı", channel, "motors");
             }
         };
         host.gpio_write = [](void* self, std::uint8_t pin, bool level) {
             auto& outputs = static_cast<System*>(self)->outputs_;
             if (const auto found = outputs.find(pin); found != outputs.end()) {
-                found->second = level;
+                found->second.level = level;
             } else {
-                static_cast<System*>(self)->warn_unwired("çıkış pini", pin);
+                static_cast<System*>(self)->warn_unwired("çıkış pini", pin, "outputs");
             }
         };
         host.gpio_read = [](void* self, std::uint8_t pin) {
@@ -261,9 +354,9 @@ private:
             }
             const auto& outputs = static_cast<System*>(self)->outputs_;
             if (const auto found = outputs.find(pin); found != outputs.end()) {
-                return found->second;
+                return found->second.level;
             }
-            static_cast<System*>(self)->warn_unwired("pin", pin);
+            static_cast<System*>(self)->warn_unwired("giriş pini", pin, "inputs");
             return false;
         };
         host.encoder_ticks = [](void* self, std::uint8_t id) -> std::int32_t {
@@ -271,7 +364,7 @@ private:
             if (id < encoders.size()) {
                 return encoders[id].ticks;
             }
-            static_cast<System*>(self)->warn_unwired("enkoder", id);
+            static_cast<System*>(self)->warn_unwired("enkoder", id, "encoders");
             return 0;
         };
         host.time_us = [](void* self) {
@@ -289,13 +382,14 @@ private:
         return host;
     }
 
-    void warn_unwired(const char* kind, int id)
+    /// `list`: halzebo.yaml'da eksik olanın yazılacağı liste
+    void warn_unwired(const char* kind, int id, const char* list)
     {
         if (!warned_) {
             warned_ = true;
             gzerr << "[halzebo] Uygulama " << id << " numaralı " << kind
-                  << " ile çalışmak istedi, yapılandırmada öyle bir " << kind << " yok."
-                  << std::endl;
+                  << " ile çalışmak istedi, yapılandırmada öyle bir " << kind
+                  << " yok; '" << list << "' listesine ekleyin." << std::endl;
         }
     }
 
@@ -304,7 +398,7 @@ private:
     std::vector<Encoder> encoders_;
     // MCU'nun kanal ve pinleri. Yalnızca yapılandırmada bir şeye bağlı olanlar bulunur
     std::map<std::uint8_t, double> pwm_;
-    std::map<std::uint8_t, bool> outputs_;
+    std::map<std::uint8_t, Output> outputs_;  ///< Motor sürücülerinin yön pinleri de buradadır
     std::map<std::uint8_t, Input> inputs_;
     gz::transport::Node node_;  // inputs_'tan önce yıkılmalı: abonelikler ona yazar
     std::unique_ptr<SerialPort> serial_;

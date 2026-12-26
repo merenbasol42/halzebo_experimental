@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <functional>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -12,11 +14,13 @@
 #include <gz/msgs/boolean.pb.h>
 #include <gz/sim/Joint.hh>
 #include <gz/sim/Model.hh>
+#include <gz/sim/Server.hh>
 #include <gz/sim/TestFixture.hh>
 #include <gz/sim/Util.hh>
 #include <gz/sim/components/JointVelocity.hh>
 #include <gz/sim/components/Model.hh>
 #include <gz/sim/components/Name.hh>
+#include <gz/sim/components/VisualCmd.hh>
 #include <gz/transport/Node.hh>
 
 #include "halzebo/gazebo_imu.hpp"
@@ -26,7 +30,7 @@ namespace {
 std::string world(
     const std::string& joint, int period_us, int pwm_channel = 0,
     const std::string& app = TEST_APP, const std::string& inputs = "",
-    const std::string& wheel = "wheel")
+    const std::string& wheel = "wheel", const std::string& outputs = "{pin: 7}")
 {
     const std::string config = testing::TempDir() + "halzebo_test_system.yaml";
     std::ofstream(config)
@@ -35,14 +39,17 @@ std::string world(
         << ", driver: {type: pwm_dir, pwm: " << pwm_channel << ", dir: 0}"
         << ", stall_torque: 2.0, no_load_speed: 20.0, max_torque: 1.0}]"
         << "\nencoders: [{joint: " << joint << ", ticks_per_rev: 1000}]"
-        << "\ninputs: [" << inputs << "]\n";
+        << "\ninputs: [" << inputs << "]\noutputs: [" << outputs << "]\n";
     return R"(<?xml version="1.0"?>
 <sdf version="1.10"><world name="test">
   <physics name="1ms" type="ode"><max_step_size>0.001</max_step_size>
     <real_time_factor>0</real_time_factor></physics>
   <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
   <model name="bench">
-    <link name="base"/>
+    <link name="base">
+      <visual name="led"><geometry><sphere><radius>0.01</radius></sphere></geometry>
+        <material><diffuse>0 1 0 1</diffuse></material></visual>
+    </link>
     <joint name="fix" type="fixed"><parent>world</parent><child>base</child></joint>
     <link name=")" + wheel + R"(">
       <inertial><mass>1</mass>
@@ -71,6 +78,9 @@ public:
                 [this](const gz::sim::UpdateInfo&, const gz::sim::EntityComponentManager& ecm) {
                     const auto speed = gz::sim::Joint(axle_).Velocity(ecm);
                     speeds.push_back(speed && !speed->empty() ? speed->at(0) : 0.0);
+                    const auto led = ecm.ComponentData<gz::sim::components::VisualCmd>(
+                        ecm.EntityByComponents(gz::sim::components::Name("led")));
+                    glow.push_back(led ? led->material().emissive().g() : 0.0);
                 })
             .Finalize();
     }
@@ -79,6 +89,7 @@ public:
     void reset() { fixture_.Server()->ResetAll(); }
 
     std::vector<double> speeds;
+    std::vector<double> glow;  ///< `led` görselinin yaydığı yeşil ışık
 
 private:
     static gz::sim::ServerConfig server_config(const std::string& sdf)
@@ -147,6 +158,63 @@ TEST(System, ReportsAPinThatIsNotWired)
     EXPECT_EQ(run(world("axle", 10000, 5), 100), std::vector<double>(100, 0.0));
     const std::string output = testing::internal::GetCapturedStderr();
     EXPECT_NE(output.find("PWM kanalı"), std::string::npos) << output;
+}
+
+TEST(System, AFreeOutputLightsAVisualAndPublishes)
+{
+    std::mutex mutex;
+    std::vector<bool> published;
+    gz::transport::Node node;
+    const std::function<void(const gz::msgs::Boolean&)> receive =
+        [&](const gz::msgs::Boolean& message) {
+            const std::lock_guard lock(mutex);
+            published.push_back(message.data());
+        };
+    ASSERT_TRUE(node.Subscribe("/test/led", receive));
+    Bench bench(world("axle", 10000, 0, TEST_APP, "", "wheel",
+                      "{pin: 7, visual: led, topic: /test/led}"));
+    bench.run(500);
+    EXPECT_EQ(bench.glow[200], 1.0);
+    EXPECT_EQ(bench.glow[400], 0.0);
+    // İletiler başka iş parçacığından gelir
+    for (int i = 0; i < 100; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        const std::lock_guard lock(mutex);
+        if (published.size() >= 2) {
+            break;
+        }
+    }
+    const std::lock_guard lock(mutex);
+    EXPECT_EQ(published, (std::vector<bool>{true, false}));
+}
+
+TEST(System, MissingOutputAndVisualAreReported)
+{
+    testing::internal::CaptureStderr();
+    run(world("axle", 10000, 0, TEST_APP, "", "wheel", ""), 100);
+    const std::string output = testing::internal::GetCapturedStderr();
+    EXPECT_NE(output.find("outputs"), std::string::npos) << output;
+
+    testing::internal::CaptureStderr();
+    run(world("axle", 10000, 0, TEST_APP, "", "wheel", "{pin: 7, visual: lamp}"), 100);
+    const std::string visual = testing::internal::GetCapturedStderr();
+    EXPECT_NE(visual.find("'lamp' görseli yok. Modeldeki görseller: led"), std::string::npos)
+        << visual;
+}
+
+TEST(System, ConfigPathIsRelativeToTheModelFile)
+{
+    std::string sdf = world("axle", 10000);
+    const std::string folder = testing::TempDir();
+    sdf.replace(sdf.find("<config>" + folder), 8 + folder.size(), "<config>");
+    const std::string path = folder + "halzebo_test_world.sdf";
+    std::ofstream(path) << sdf;
+    gz::sim::ServerConfig config;
+    config.SetSdfFile(path);
+    testing::internal::CaptureStderr();
+    gz::sim::Server server(config);
+    server.Run(true, 100, false);
+    EXPECT_EQ(testing::internal::GetCapturedStderr().find("[halzebo]"), std::string::npos);
 }
 
 TEST(System, UserSensorAndLimitSwitchReachTheApp)

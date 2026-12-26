@@ -9,8 +9,8 @@ __pycache__/
 
 # PlatformIO
 .pio/
-sdkconfig.tamr
-sdkconfig.bench
+sdkconfig.*
+!sdkconfig.defaults
 
 # Editör
 .vscode/

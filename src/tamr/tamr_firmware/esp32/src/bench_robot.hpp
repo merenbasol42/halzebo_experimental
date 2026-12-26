@@ -2,7 +2,7 @@
 /// @brief Motorsuz deneme için sanal tekerlekler: motor sürücüsünün göreceği PWM ve yön
 ///        pinlerini okur, enkoderin üreteceği A/B dalgasını enkoder pinlerine basar.
 ///
-/// Uygulama ve EspHal bunu bilmez: sinyaller gerçek pinlerden geçer, dışarıdan kablo gerekmez.
+/// Uygulama ve Esp32Hal bunu bilmez: sinyaller gerçek pinlerden geçer, dışarıdan kablo gerekmez.
 
 #pragma once
 
@@ -18,7 +18,7 @@ public:
     /// Bağlı ilk GPIO'nun numarasını, hepsi boştaysa -1 döndürür. begin()'lerden önce çağrılır.
     static int find_connected_pin();
 
-    /// Tekerlekleri döndürmeye başlar. EspHal::begin()'den sonra çağrılır.
+    /// Tekerlekleri döndürmeye başlar. Esp32Hal::begin()'den sonra çağrılır.
     void begin();
 
     /// Tekerleklerin hızına göre dönen gövdenin jiroskobu.

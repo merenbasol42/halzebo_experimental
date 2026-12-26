@@ -1,195 +1,139 @@
 # Halzebo Experimental
 
-Bu repo, Halzebo'nun geliştirilmesi ve denenmesi için oluşturulmuş bir çalışma alanıdır. **Halzebo'nun kendi reposu değildir.** Buradaki kodlar deneme amaçlıdır.
+**MCU kodunuzu, robotunuz daha ortada yokken Gazebo'da çalıştırın; sonra aynı dosyayı gerçek karta yükleyin.**
 
-## Çalışma alanı
+Halzebo, mikrodenetleyici (MCU) yazılımını Gazebo simülasyonuna bağlar. Adı HAL (donanım soyutlama
+katmanı) ve Gazebo kelimelerinin birleşiminden gelir.
 
-Repo kökü doğrudan bir colcon çalışma alanıdır (ROS 2 Jazzy, Gazebo Harmonic) ve
-başka bir repoya ihtiyaç duymaz. İki bölümü vardır:
+> **Durum:** Erken deneme. Bu repo Halzebo'nun geliştirildiği çalışma alanıdır, kendi reposu değildir.
+>
+> - **Çalışıyor:** MCU kodu Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder, IMU ve anahtar okuyor, LED yakıyor, seri porttan haberleşiyor. Aynı kod ESP32-S3'te de çalışıyor, ama şimdilik yalnızca sanal motorlarla denendi.
+> - **Henüz yok:** gerçek motorlarla deneme, ESP32'de IMU, CAN, I2C ve analog giriş, aynı uygulamayı birden çok robotta çalıştırma, bloklayan (`while(1)`, `delay`) MCU kodu.
 
-- **`src/halzebo`**: HAL arayüzü (`hal.hpp`) ve MCU kodunu çalıştıran Gazebo eklentisi. Robottan habersizdir.
-- **`src/tamr`**: deneme robotu. Dikdörtgen gövdeli, iki tahrik ve dört avare tekerlekli, lidarlı,
-  kameralı ve IMU'lu bir AMR. Yazılımı, gerçek bir AMR'deki gibi paketlere bölünmüştür:
+## 5 dakikada başla
 
-| Paket | Görevi | Gerçek robotta |
-|---|---|---|
-| `tamr_description` | Robotun modeli (URDF) | bilgisayarda |
-| `tamr_protocol` | MCU ile bilgisayar arasındaki seri port protokolü; iki taraf da bunu derler | ikisinde |
-| `tamr_firmware` | MCU yazılımı: motor denetimi, enkoder, IMU, acil durdurma | MCU'da |
-| `tamr_base` | Seri port sürücüsü ve odometri | bilgisayarda |
-| `tamr_slam` | Harita çıkarma (slam_toolbox) | bilgisayarda |
-| `tamr_navigation` | Haritada konum bulma (AMCL) ve gezinme (Nav2) | bilgisayarda |
-| `tamr_bringup` | Hepsini açan `robot.launch.py`, RViz ayarı | bilgisayarda |
-| `tamr_teleop` | Klavyeyle sürme | herhangi bir bilgisayarda |
-| `tamr_gazebo` | Simülasyon: dünyalar, lidar ve kamera köprüsü, `sim.launch.py` | yok |
-
-`tamr`, `halzebo`'yu kullanabilir, tersi olmaz. Halzebo olgunlaştığında kendi reposuna böyle taşınabilecek.
-
-```
-        Gazebo süreci                                     ROS 2
-┌──────────────────────────┐   seri port   ┌─────────────┐ joint_states  ┌──────────┐
-│ tamr_firmware (MCU kodu) │◄─────────────►│ base_driver │──────────────►│ odometry │─► odom, tf
-│ motor, enkoder, IMU      │ tamr_protocol └─────────────┘ imu/data_raw  └──────────┘      │
-└──────────────────────────┘                      ▲ cmd_vel                                ▼
-  lidar, kamera ──── ros_gz_bridge ───► scan ─────┼───────────────────────► SLAM / AMCL, Nav2
-                                                  └────────────────────────────────┘
-```
-
-Gazebo'dan odometri, eklem açısı ya da hız alınmaz ve Gazebo'ya hız komutu verilmez; hepsi seri
-porttan geçer. Gerçek robotta değişen yalnızca `port`'un `/dev/ttyACM0` olması ile lidar ve kameranın kendi
-sürücüleridir.
-
-### Kurulum
+ROS 2 Jazzy ve Gazebo Harmonic gerekir. Repo kökü doğrudan bir colcon çalışma alanıdır:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-rosdep install --from-paths src --ignore-src -y
-colcon build --symlink-install
+rosdep install --from-paths src/halzebo src/halzebo_example --ignore-src -y
+colcon build --symlink-install --packages-up-to halzebo_example
+source install/setup.bash
+gz sim -r src/halzebo_example/gazebo/arm.sdf
 ```
 
-### Çalıştırma
-
-Her yeni terminalde önce `source install/setup.bash`.
-
-```bash
-ros2 launch tamr_gazebo sim.launch.py             # yalnızca robot
-ros2 launch tamr_gazebo sim.launch.py slam:=true  # harita çıkar
-ros2 launch tamr_gazebo sim.launch.py nav:=true   # kayıtlı haritada Nav2 ile gez
-ros2 launch tamr_gazebo sim.launch.py slam:=true nav:=true  # bilinmeyen yerde gez
-
-ros2 run tamr_teleop teleop.py   # başka bir terminalde: klavyeyle sür
-```
-
-**Hedef vermek:** `nav:=true` iken RViz'de "2D Goal Pose" ile. Robot haritanın başlangıç noktasında
-değilse önce "2D Pose Estimate" ile yeri gösterilir.
-
-**Haritayı kaydetmek:** SLAM açıkken
-
-```bash
-ros2 run nav2_map_server map_saver_cli -f ~/haritam --ros-args -p save_map_timeout:=10.0
-ros2 launch tamr_gazebo sim.launch.py nav:=true map:=$HOME/haritam.yaml
-```
-
-**Klavye:** açılan pencere seçiliyken robot `W` `A` `S` `D` ile sürülür: tuşlar birlikte basılabilir
-(`W`+`A` yay çizer), `Shift` hızlandırır, bırakınca robot durur. Hızlar parametredir:
-`--ros-args -p linear:=0.3 -p angular:=0.8`.
-
-**Acil durdurma butonu:** `gz topic -t /tamr/estop -m gz.msgs.Boolean -p 'data: true'` (`false` bırakır).
-MCU ayrıca 0.6 saniye komut almazsa robotu kendisi durdurur.
-
-| Launch argümanı | Varsayılan | Açıklama |
-|---|---|---|
-| `slam` | `false` | `true` ise harita çıkarılır |
-| `nav` | `false` | `true` ise Nav2 açılır; `slam` kapalıysa `map`'teki haritada |
-| `map` | odanın haritası | Kayıtlı haritanın `.yaml` dosyası |
-| `world` | `room` | `src/tamr/tamr_gazebo/worlds` altındaki dünya; oraya eklenen her `.sdf`, yeniden derleyince seçilebilir |
-| `headless` | `false` | `true` ise Gazebo arayüzü açılmaz |
-| `rviz` | `true` | `false` ise RViz açılmaz |
-| `nvidia` | `false` | `true` ise Gazebo ve RViz NVIDIA kartında çizilir (çift ekran kartlı bilgisayarlar için) |
-
-Gerçek robotta aynı yazılım Gazebo'suz açılır:
-
-```bash
-ros2 launch tamr_bringup robot.launch.py port:=/dev/ttyACM0 nav:=true map:=/yol/harita.yaml
-```
-
-| Konu | Yayınlayan | |
-|---|---|---|
-| `/cmd_vel` | teleop, Nav2 | `base_driver` MCU'ya iletir |
-| `/joint_states`, `/imu/data_raw` | `base_driver` | MCU'nun ölçümleri, 50 Hz |
-| `/odom`, `odom → base_footprint` | `odometry` | yol tekerleklerden, dönüş jiroskoptan |
-| `/diagnostics` | `base_driver` | bağlantı, acil durdurma, bozuk çerçeveler |
-| `/scan`, `/camera/image_raw`, `/camera/camera_info` | Gazebo | gerçek robotta sensör sürücüleri |
-| `/map`, `map → odom` | slam_toolbox ya da AMCL | |
-
-Protokolün çerçevesi ve iletileri [`protocol.h`](src/tamr/tamr_protocol/include/tamr_protocol/protocol.h) içinde anlatılır.
-
-### Test
-
-```bash
-colcon test && colcon test-result --verbose
-```
-
-MCU kodu iki ayrı ortamda denenir: `test_firmware` Gazebo'suz, sahte bir HAL ile; `test_simulation.py`
-Gazebo'da, robotun üstünde. `test_nodes.py` ise sürücü ile odometriyi, seri portun ucunda MCU gibi
-konuşan bir testle dener. Hiçbiri pencere ve donanım istemez.
-
-### MCU kodunu değiştirmek
-
-`src/tamr/tamr_firmware/firmware/app.hpp` uygulamanın kendisidir, donanıma yalnızca
-[`hal.hpp`](src/halzebo/include/halzebo/hal.hpp) ile erişir. Değiştirip yeniden derleyin, simülasyonu
-yeniden başlatın. Motorların ve enkoderlerin hangi eklemde olduğu, motor
-sürücülerinin pinleri ve motor sınırları `src/tamr/tamr_firmware/config/halzebo.yaml` içindedir.
-
-Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için simülasyonu `headless:=true` ile
-açın, `sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break tamr::App::step` ve `continue` yazın.
-
-### Aynı kodu gerçek karta taşımak
-
-Uygulama `App<Board>` şablonudur. `Board`, aygıtları toplayan sade bir yapıdır; ortak donanım
-(PWM, pin, enkoder, saat, seri port) sanal işlevi olmayan bir CRTP arayüzünden, `Hal`'den
-türer (C++17). Uygulama kodu iki ortamda da aynıdır:
+Tek motorlu bir kol 3 saniyede bir 0 ile 1 radyan arasında gidip gelir, hedefe varınca LED yanar.
+Kolu süren, [`app.hpp`](src/halzebo_example/firmware/app.hpp) içindeki MCU kodudur:
 
 ```cpp
-class EspHal : public halzebo::Hal<EspHal> {
-public:
-    void pwm_write_impl(std::uint8_t channel, float duty) { /* ledc_set_duty ... */ }
-    std::uint32_t time_us_impl() { /* esp_timer_get_time ... */ }
+void step()  // 10 ms'de bir
+{
+    const float target = (board_.hal.time_us() / 3000000u) % 2u == 0u ? 0.0f : 1.0f;
+    const float angle =
+        static_cast<float>(board_.hal.encoder_ticks(kEncoder)) * kRadiansPerTick;
+
+    drive(kGain * (target - angle));
+    board_.hal.gpio_write(kLed, std::fabs(target - angle) < 0.02f);
     // ...
-};
-
-struct EspBoard { EspHal hal; };
+}
 ```
 
-Hangi kartın kullanılacağını yalnızca giriş dosyası söyler:
+Hedefi değiştirip `colcon build --symlink-install` ile yeniden derleyin ve Gazebo'yu yeniden açın. MCU'nun
+seri porta yazdıkları için, simülasyon açıkken: `cat /tmp/halzebo-arm`.
+
+### Aynı kodu ESP32-S3'e yüklemek
+
+[PlatformIO](https://platformio.org) ister; ilk derleme ESP-IDF'i indirir (birkaç GB). Kartı, çipin kendi
+USB'sine bağlı olan girişinden takın; bilgisayarda `/dev/ttyACM0` olur.
+
+```bash
+cd src/halzebo_example/esp32
+pio run -t upload -t monitor
+```
+
+Kartta başka bir şey yokken de çalışır: `hedef 1.00  aci 0.00 rad` gibi satırlar gelir. Bağlantılar
+[`main.cpp`](src/halzebo_example/esp32/src/main.cpp) içindedir:
+
+| | GPIO |
+|---|---|
+| Motor sürücüsü: PWM (20 kHz), yön | 4, 6 |
+| LED (220-330 Ω dirençle toprağa) | 7 |
+| Enkoder A, B | 15, 16 |
+
+Pinler 3.3 V'tur; 5 V'luk enkoder doğrudan bağlanmaz. Kartın üstündeki RGB LED düz bir çıkışla yanmaz,
+ayrı bir LED gerekir. **Motoru enkodersiz çalıştırmayın:** açı değişmediği için kol durmadan döner. Kol ilk
+kez ters yöne kaçarsa enkoderin A ve B uçlarını değiştirin.
+
+### Kendi projeniz
+
+Örneği kopyalayıp adını değiştirin:
+
+```bash
+cp -r src/halzebo_example src/my_robot
+sed -i 's/halzebo_example/my_robot/' src/my_robot/{package.xml,CMakeLists.txt,gazebo/halzebo.yaml}
+colcon build --symlink-install && source install/setup.bash
+gz sim -r src/my_robot/gazebo/arm.sdf
+```
+
+| Dosya | İçinde ne var |
+|---|---|
+| `firmware/app.hpp` | Uygulamanız. Simülasyonda da kartta da aynı dosya |
+| `gazebo/arm.sdf` | Robotun modeli |
+| `gazebo/halzebo.yaml` | Simülasyondaki kablolama: hangi motor, enkoder, buton ve LED hangi numarada |
+| `esp32/src/main.cpp` | Gerçek kablolama: aynı numaralar hangi GPIO'da |
+| `test/test_arm.py` | Uygulamayı Gazebo'da penceresiz deneyen test (`colcon test`) |
+
+Kendi modelinizde eklentiyi `<model>` içine yazın. Göreli yol, model dosyasının klasörüne göredir:
+
+```xml
+<plugin filename="halzebo-system" name="halzebo::System">
+  <config>halzebo.yaml</config>
+  <serial>/tmp/robot-mcu</serial>   <!-- isteğe bağlı: bilgisayarın açacağı seri port -->
+</plugin>
+```
+
+## Uygulama donanıma nasıl erişir?
+
+Uygulama `App<Board>` şablonudur ve donanıma yalnızca `board_.hal` ile erişir
+([`hal.hpp`](src/halzebo/include/halzebo/hal.hpp)):
+
+| İşlev | Simülasyonda (`halzebo.yaml`) | ESP32-S3'te (`Esp32Hal`) |
+|---|---|---|
+| `pwm_write(kanal, oran)` | `motors` altındaki `pwm` | `.pwm` |
+| `gpio_write(pin, seviye)` | motorun `dir`'i ya da `outputs` | `.gpio` içinde `output(...)` |
+| `gpio_read(pin)` | `inputs` | `.gpio` içinde `input(...)`, `input_pullup(...)`, `input_pulldown(...)` |
+| `encoder_ticks(numara)` | `encoders`, listedeki sırayla | `.encoders` |
+| `time_us()` | simülasyon saati | kartın saati |
+| `serial_read`, `serial_write` | `<serial>` yolundaki sanal port | kartın USB'si |
+
+Kartta numara, pinin listedeki sırasıdır:
 
 ```cpp
-HALZEBO_APP(tamr::App, GazeboBoard)                  // Gazebo: firmware/gazebo_main.cpp
-
-static EspBoard board; static tamr::App app{board};  // ESP32: açılışta app.init(), her 10 ms'de app.step()
+struct Board {
+    halzebo::Esp32Hal hal{{
+        .pwm = {4, 5},
+        .gpio = {halzebo::output(6), halzebo::output(7), halzebo::input_pullup(8)},
+        .encoders = {{15, 16}, {17, 18}},
+    }};
+};
 ```
 
-Çalışan `EspHal`, ESP32-S3 (N16R8) için
-[`tamr_firmware/esp32`](src/tamr/tamr_firmware/esp32) içindedir.
+LED, röle gibi çıkışlar simülasyonda `outputs` altına yazılır; `visual` ve `topic` isteğe bağlıdır:
 
-### ESP32-S3'e yüklemek
-
-[PlatformIO](https://platformio.org) ister; ilk derleme ESP-IDF'i indirir (birkaç GB). Kart, üstündeki
-çipin kendi USB'sinden bağlanır ve bilgisayarda `/dev/ttyACM0` olur.
-
-```bash
-cd src/tamr/tamr_firmware/esp32
-pio run -e bench -t upload          # motorsuz deneme
-python3 -m pytest test_board.py     # karttaki kodu ölçer, yaklaşık 1 dakika
-pio run -e tamr -t upload           # gerçek robot
+```yaml
+outputs:
+  - {pin: 1, visual: led}      # modeldeki bu görsel, pin yüksekken parlar
+  - {pin: 3, topic: /relay}    # gz topic -e -t /relay
 ```
 
-**`bench`**, motor ve kablo olmadan denemek içindir: kart, sürücünün göreceği PWM ve yön pinlerini
-kendisi okur, enkoder dalgasını enkoder pinlerine kendisi basar. Uygulama ve `EspHal` gerçek robottakiyle
-aynıdır. BOOT düğmesi acil durdurmadır. Pinlerden birine bir şey bağlıysa hiçbirini sürmeden durur.
-Yüklüyken robot ROS'tan sürülebilir:
+Hangi kartın kullanılacağını giriş dosyası seçer: Gazebo için `HALZEBO_APP(App, halzebo::GazeboBoard)`, ESP32
+için `halzebo::run_app(app, 10)`. Başka bir kart için `halzebo::Hal`'den türeyen kendi sınıfınızı yazarsınız;
+[`esp32_hal.cpp`](src/halzebo/esp32/halzebo/esp32_hal.cpp) örnektir.
 
-```bash
-ros2 launch tamr_bringup robot.launch.py port:=/dev/ttyACM0
-```
+Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için `gz sim -s -r` ile penceresiz açın,
+`sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break App<halzebo::GazeboBoard>::step` ve `continue` yazın.
 
-**`tamr`** için kablolama ([`pins.hpp`](src/tamr/tamr_firmware/esp32/src/pins.hpp)):
-
-| | Sol | Sağ |
-|---|---|---|
-| PWM (20 kHz) | GPIO 4 | GPIO 5 |
-| Yön (yüksek: ileri) | GPIO 6 | GPIO 7 |
-| Enkoder A, B | GPIO 15, 16 | GPIO 17, 18 |
-
-Acil durdurma butonu GPIO 8 ile toprak arasına, **normalde kapalı** bağlanır: basınca da kablo kopunca
-da robot durur. Buton takılı değilken robot bu yüzden hiç sürülmez. Pinler 3.3 V'tur; 5 V'luk
-enkoder doğrudan bağlanmaz.
-
-`tamr` programında henüz IMU yoktur, ölçümü hep sıfırdır. IMU eklenene kadar
-[`base.yaml`](src/tamr/tamr_base/config/base.yaml) içinde `use_imu: false` yapılmalıdır, yoksa odometri
-robotun döndüğünü görmez.
-
-### Kendi sensörünüzü eklemek
+## Kendi sensörünüzü eklemek
 
 Halzebo'yu değiştirmeniz gerekmez. Sensörün simülasyonda ne kadar ayrıntı istediğine göre üç yol var.
 
@@ -198,7 +142,7 @@ Halzebo'yu değiştirmeniz gerekmez. Sensörün simülasyonda ne kadar ayrıntı
 ```yaml
 inputs:
   - {pin: 4, joint: lift_joint, above: 0.30}   # konum 0.30'u geçince yüksek (tersi: below)
-  - {pin: 5, topic: /amr/estop}                # gz topic -t /amr/estop -m gz.msgs.Boolean -p 'data: true'
+  - {pin: 5, topic: /robot/estop}                # gz topic -t /robot/estop -m gz.msgs.Boolean -p 'data: true'
 ```
 
 **2. Ölçen sensör (IMU, mesafe...):** Gazebo'dan okuyan bir sınıf yazıp karta eklenir. IMU hazırdır,
@@ -217,7 +161,7 @@ struct MyGazeboBoard : halzebo::GazeboBoard {
 };
 HALZEBO_APP(MyApp, MyGazeboBoard)
 
-struct MyEspBoard { EspHal hal; Mpu6050 imu; };   // gerçek kartta: read() aynı ImuSample'ı döndürür
+struct MyEspBoard { halzebo::Esp32Hal hal{kPins}; Mpu6050 imu; };   // gerçek kartta: read() aynı ImuSample'ı döndürür
 ```
 
 Uygulama ikisinde de `board_.imu.read()` yazar. İşlev bir kartta eksikse o kart derlenmez; birimleri
@@ -225,22 +169,29 @@ ise derleyici denetleyemez, `ImuSample` gibi ortak bir yapıda belirtin.
 
 **3. Simülasyonu önemsiz olan (sıcaklık...):** `struct FakeThermometer { float read() { return 25.0f; } };`
 
-### Kendi robotunuz
+## Büyük örnek: tamr
 
-Kendi robotunuz için `tamr` örnek alınabilir: uygulama CMake'te `halzebo_add_app` ile
-derlenir, eklenti robotun modeline `<plugin filename="halzebo-system" name="halzebo::System">`
-olarak eklenir. Kararlar ve nedenleri: [docs/tasarim.md](docs/tasarim.md).
+[`src/tamr`](src/tamr) aynı yapıyı kullanan bütün bir robottur: iki tahrik tekerlekli, lidarlı, kameralı ve
+IMU'lu bir AMR. MCU kodu seri porttan ROS 2 ile konuşur; üstünde odometri, SLAM ve Nav2 çalışır.
 
-## Halzebo nedir?
+```bash
+rosdep install --from-paths src --ignore-src -y
+colcon build --symlink-install && source install/setup.bash
+ros2 launch tamr_gazebo sim.launch.py slam:=true
+```
 
-**MCU kodunuzu, robotunuz daha ortada yokken Gazebo'da test edin.**
+Çalıştırma, ESP32'ye yükleme ve paketler: [src/tamr/README.md](src/tamr/README.md).
 
-Halzebo, mikrodenetleyici (MCU) yazılımını Gazebo simülasyonuna bağlamayı amaçlayan bir projedir. Adı HAL (donanım soyutlama katmanı) ve Gazebo kelimelerinin birleşiminden gelir.
+`tamr` ve `halzebo_example`, `halzebo`'yu kullanır, tersi olmaz: Halzebo olgunlaştığında kendi reposuna
+böyle taşınabilecek. Kararlar ve nedenleri: [docs/tasarim.md](docs/tasarim.md).
 
-> **Durum:** Erken deneme. Aşağıda anlatılanlar hedeflerdir; bugün yalnızca ilk dilimi çalışıyor.
->
-> - **Çalışıyor:** MCU kodu Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder, IMU ve anahtar okuyor, seri port üzerinden ROS 2 ile haberleşiyor; aynı kod Gazebo'suz da test ediliyor. Aynı kod ESP32-S3'te de çalışıyor, ama şimdilik yalnızca sanal tekerleklerle denendi.
-> - **Henüz yok:** gerçek motorlarla deneme, ESP32'de IMU, CAN, I2C ve analog giriş, aynı uygulamayı birden çok robotta çalıştırma, bloklayan (`while(1)`, `delay`) MCU kodu.
+## Test
+
+```bash
+colcon test && colcon test-result --verbose
+```
+
+Hiçbiri pencere ve donanım istemez. Önce `source install/setup.bash` yapılmış olmalıdır.
 
 ## Neden?
 

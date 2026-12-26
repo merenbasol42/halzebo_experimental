@@ -1,5 +1,5 @@
 /// Testlerin MCU uygulaması: ilk 300 ms motoru tam gerilimle sürer, sonra frenler.
-/// Seri porttan geleni geri yollar.
+/// O sırada 7 numaralı çıkış yüksektir. Seri porttan geleni geri yollar.
 
 #include "halzebo/gazebo_hal.hpp"
 
@@ -18,7 +18,9 @@ public:
 
     void step()
     {
-        board_.hal.pwm_write(0, board_.hal.time_us() < 300000u ? 1.0f : 0.0f);
+        const bool driving = board_.hal.time_us() < 300000u;
+        board_.hal.pwm_write(0, driving ? 1.0f : 0.0f);
+        board_.hal.gpio_write(7, driving);
 
         std::uint8_t data[16];
         board_.hal.serial_write(data, board_.hal.serial_read(data, sizeof(data)));

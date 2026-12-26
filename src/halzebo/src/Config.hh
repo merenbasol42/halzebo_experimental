@@ -1,6 +1,6 @@
 /// @file Config.hh
 /// @brief halzebo.yaml: hangi uygulama, hangi eklemde hangi motor ve enkoder,
-///        motor sürücüsü ve anahtarlar MCU'nun hangi pinlerinde.
+///        motor sürücüsü, anahtarlar ve LED'ler MCU'nun hangi pinlerinde.
 
 #pragma once
 
@@ -32,12 +32,20 @@ struct InputConfig {
     bool above = true;       ///< Pin, konum eşiğin üstündeyken mi (yoksa altındayken mi) yüksek
 };
 
+/// Motora bağlı olmayan çıkış pini: LED, röle... Seviyesi istenirse Gazebo'da gösterilir
+struct OutputConfig {
+    std::uint8_t pin;
+    std::string visual;  ///< Pin yüksekken parlayan görsel; boş olabilir
+    std::string topic;   ///< Seviye değiştikçe gz.msgs.Boolean yayınlanan konu; boş olabilir
+};
+
 struct Config {
     std::string app;          ///< Uygulamanın dosya adı (LD_LIBRARY_PATH'te aranır) ya da yolu
     std::int64_t period_us;   ///< Uygulamanın step() aralığı
     std::vector<MotorConfig> motors;
     std::vector<EncoderConfig> encoders;
     std::vector<InputConfig> inputs;
+    std::vector<OutputConfig> outputs;
 };
 
 /// Eksik, fazla ya da geçersiz bir alanda, dosyayı ve satırı söyleyen std::runtime_error atar.

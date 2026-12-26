@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.20)
+project(halzebo_example CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_compile_options(-Wall -Wextra -Wpedantic)
+
+find_package(ament_cmake REQUIRED)
+find_package(halzebo REQUIRED)
+
+# lib<proje adı>.so olur; gazebo/halzebo.yaml'daki `app` bu addır
+halzebo_add_app(${PROJECT_NAME} firmware/gazebo_main.cpp)
+install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION lib)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_arm test/test_arm.py
+    TIMEOUT 60
+    ENV GZ_PARTITION=${PROJECT_NAME}_test GZ_IP=127.0.0.1)
+endif()
+
+ament_package()

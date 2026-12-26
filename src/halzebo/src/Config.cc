@@ -102,9 +102,23 @@ InputConfig read_input(const YAML::Node& node, std::set<int>& pins)
     return input;
 }
 
+OutputConfig read_output(const YAML::Node& node, std::set<int>& pins)
+{
+    check_keys(node, {"pin", "visual", "topic"});
+    OutputConfig output;
+    output.pin = read_pin(node, "pin", pins);
+    if (node["visual"]) {
+        output.visual = read<std::string>(node, "visual");
+    }
+    if (node["topic"]) {
+        output.topic = read<std::string>(node, "topic");
+    }
+    return output;
+}
+
 Config parse(const YAML::Node& root)
 {
-    check_keys(root, {"app", "period_us", "motors", "encoders", "inputs"});
+    check_keys(root, {"app", "period_us", "motors", "encoders", "inputs", "outputs"});
     Config config;
     config.app = read<std::string>(root, "app");
     config.period_us = read<std::int64_t>(root, "period_us");
@@ -136,6 +150,9 @@ Config parse(const YAML::Node& root)
     }
     for (const auto& node : read_list(root, "inputs")) {
         config.inputs.push_back(read_input(node, pins));
+    }
+    for (const auto& node : read_list(root, "outputs")) {
+        config.outputs.push_back(read_output(node, pins));
     }
     return config;
 }

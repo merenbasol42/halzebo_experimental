@@ -43,10 +43,10 @@ struct Wheel {
 constexpr std::uint32_t mask(gpio_num_t pin) { return std::uint32_t{1} << pin; }
 
 DRAM_ATTR Wheel wheels[2] = {
-    {mask(pins::kPwm[LEFT]), mask(pins::kGpio[LEFT_DIR_PIN]), mask(pins::kEncoder[LEFT].a),
-     mask(pins::kEncoder[LEFT].b), 0, 0, 0, 0},
-    {mask(pins::kPwm[RIGHT]), mask(pins::kGpio[RIGHT_DIR_PIN]), mask(pins::kEncoder[RIGHT].a),
-     mask(pins::kEncoder[RIGHT].b), 0, 0, 0, 0},
+    {mask(kPins.pwm[LEFT]), mask(kPins.gpio[LEFT_DIR_PIN].pin), mask(kPins.encoders[LEFT].a),
+     mask(kPins.encoders[LEFT].b), 0, 0, 0, 0},
+    {mask(kPins.pwm[RIGHT]), mask(kPins.gpio[RIGHT_DIR_PIN].pin), mask(kPins.encoders[RIGHT].a),
+     mask(kPins.encoders[RIGHT].b), 0, 0, 0, 0},
 };
 
 bool IRAM_ATTR on_step(gptimer_handle_t, const gptimer_alarm_event_data_t*, void*)
@@ -89,9 +89,9 @@ float speed(int wheel)
 int BenchRobot::find_connected_pin()
 {
     const gpio_num_t used[] = {
-        pins::kPwm[0],       pins::kPwm[1],       pins::kGpio[0],      pins::kGpio[1],
-        pins::kGpio[2],      pins::kEncoder[0].a, pins::kEncoder[0].b, pins::kEncoder[1].a,
-        pins::kEncoder[1].b,
+        kPins.pwm[0],      kPins.pwm[1],      kPins.gpio[0].pin,   kPins.gpio[1].pin,
+        kPins.gpio[2].pin, kPins.encoders[0].a, kPins.encoders[0].b, kPins.encoders[1].a,
+        kPins.encoders[1].b,
     };
     for (const gpio_num_t pin : used) {
         ESP_ERROR_CHECK(gpio_reset_pin(pin));
@@ -112,10 +112,10 @@ void BenchRobot::begin()
 {
     for (const int wheel : {LEFT, RIGHT}) {
         // Çıkışlar aynı zamanda okunabilsin; gpio_set_direction LEDC'nin bağlantısını koparırdı
-        ESP_ERROR_CHECK(gpio_input_enable(pins::kPwm[wheel]));
-        ESP_ERROR_CHECK(gpio_input_enable(pins::kGpio[wheel]));
-        ESP_ERROR_CHECK(gpio_set_direction(pins::kEncoder[wheel].a, GPIO_MODE_INPUT_OUTPUT));
-        ESP_ERROR_CHECK(gpio_set_direction(pins::kEncoder[wheel].b, GPIO_MODE_INPUT_OUTPUT));
+        ESP_ERROR_CHECK(gpio_input_enable(kPins.pwm[wheel]));
+        ESP_ERROR_CHECK(gpio_input_enable(kPins.gpio[wheel].pin));
+        ESP_ERROR_CHECK(gpio_set_direction(kPins.encoders[wheel].a, GPIO_MODE_INPUT_OUTPUT));
+        ESP_ERROR_CHECK(gpio_set_direction(kPins.encoders[wheel].b, GPIO_MODE_INPUT_OUTPUT));
     }
 
     gptimer_config_t config{};

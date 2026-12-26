@@ -1,0 +1,24 @@
+# Simülasyondaki kablolama. pwm, dir ve pin numaraları ile enkoderin listedeki sırası,
+# firmware/app.hpp'nin kullandıklarıdır.
+
+app: libhalzebo_example.so
+period_us: 10000          # step() aralığı; Gazebo'nun fizik adımının (1000) tam katı olmalı
+
+motors:
+  - joint: arm_joint
+    driver: {type: pwm_dir, pwm: 0, dir: 0}
+    stall_torque: 2.0     # Nm, dururken, tam gerilimde
+    no_load_speed: 6.0    # rad/s, yüksüz, tam gerilimde
+    max_torque: 1.5       # Nm, sürücünün akım sınırı
+
+encoders:
+  - joint: arm_joint
+    ticks_per_rev: 4000
+
+# Buton ya da sınır anahtarı eklemek için:
+# inputs:
+#   - {pin: 2, joint: arm_joint, above: 1.5}   # kol 1.5 rad'ı geçince yüksek
+#   - {pin: 3, topic: /button}                 # gz topic -t /button -m gz.msgs.Boolean -p 'data: true'
+
+outputs:
+  - {pin: 1, visual: led, topic: /led}         # gz topic -e -t /led

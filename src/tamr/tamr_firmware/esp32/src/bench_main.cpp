@@ -1,5 +1,5 @@
 /// @file bench_main.cpp
-/// @brief MCU kodunun motorsuz deneme girişi: aynı uygulama ve EspHal, sanal tekerlekler.
+/// @brief MCU kodunun motorsuz deneme girişi: aynı uygulama ve Esp32Hal, sanal tekerlekler.
 ///        BOOT düğmesi acil durdurma butonunun yerine geçer.
 
 #include <cstdio>
@@ -7,14 +7,12 @@
 #include "app.hpp"
 #include "bench_robot.hpp"
 #include "driver/usb_serial_jtag.h"
-#include "esp_hal.hpp"
 #include "pins.hpp"
-#include "run_app.hpp"
 
 namespace {
 
 struct BenchBoard {
-    tamr::EspHal hal;
+    halzebo::Esp32Hal hal{tamr::kPins};
     tamr::BenchRobot imu;
 };
 
@@ -41,9 +39,9 @@ extern "C" void app_main()
 
     board.hal.begin();
     board.imu.begin();
-    const gpio_num_t estop = tamr::pins::kGpio[ESTOP_PIN];
+    const gpio_num_t estop = tamr::kPins.gpio[ESTOP_PIN].pin;
     ESP_ERROR_CHECK(gpio_set_pull_mode(estop, GPIO_PULLDOWN_ONLY));
-    tamr::run_app(app);
+    halzebo::run_app(app, 10);
 
     ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT));
     ESP_ERROR_CHECK(gpio_set_pull_mode(GPIO_NUM_0, GPIO_PULLUP_ONLY));

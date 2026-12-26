@@ -14,10 +14,11 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 
 | Karar | Neden | Değiştirilirse |
 |---|---|---|
-| **HAL, C++17 ile yazılmış yedi işlevlik bir CRTP arayüzüdür** (`hal.hpp`): PWM yazma, pin yazma ve okuma, enkoder, saat, seri okuma, seri yazma. Kartın ortak donanımı `EspHal : Hal<EspHal>` gibi kendi adıyla türer. | Kart derlerken bellidir: sanal işlev, heap, RTTI ve istisna yoktur, çağrılar satır içine açılabilir. Bedeli: uygulama kodu başlık dosyasında durur ve C ile yazılmış projeler arayüzü doğrudan kullanamaz. | Bütün uygulamalar |
+| **HAL, C++17 ile yazılmış yedi işlevlik bir CRTP arayüzüdür** (`hal.hpp`): PWM yazma, pin yazma ve okuma, enkoder, saat, seri okuma, seri yazma. Kartın ortak donanımı `Esp32Hal : Hal<Esp32Hal>` gibi kendi adıyla türer. | Kart derlerken bellidir: sanal işlev, heap, RTTI ve istisna yoktur, çağrılar satır içine açılabilir. Bedeli: uygulama kodu başlık dosyasında durur ve C ile yazılmış projeler arayüzü doğrudan kullanamaz. | Bütün uygulamalar |
 | **Uygulama bir kart (`Board`) alır: aygıtları toplayan sade bir yapı.** Kullanıcının kendi sensörü `Hal`'e değil karta eklenir. | Yeni sensör için Halzebo'yu değiştirmek gerekmez. Kullanıcı CRTP yazmaz: şablon aynı statik bağlamayı sağlar, bir ortamda eksik işlev orada derleme hatasıdır. Bedeli: birim uyuşmazlığını derleyici yakalamaz, bu yüzden ölçümler `ImuSample` gibi birimleri yazılı ortak yapılarla taşınır. | Bütün uygulamalar |
 | **Simüle sensör, `update()` içinde Gazebo'nun bileşenlerini (ECM) doğrudan okur**, konu dinlemez. | Fizik ile aynı iş parçacığında, her `step`'ten hemen önce çalışır: sonuç yinelenebilir. Bedeli: kullanıcı biraz Gazebo API'si bilmelidir; kamera ve lidar gibi yalnızca konudan gelen veriler bu yola uymaz. | `gazebo_hal.hpp`, `System.cc` |
 | **Giriş pinleri YAML'da bir eklem eşiğine ya da `gz.msgs.Boolean` konusuna bağlanır.** | Sınır anahtarı ve buton için C++ yazmak gerekmez. Konudan gelen girişin hangi adımda ulaşacağı kesin değildir, eklem eşiğininki kesindir. | `Config.cc`, `System.cc` |
+| **Motora bağlı olmayan çıkışlar `outputs` altında yazılır**; seviyesi modeldeki bir görseli parlatır ya da `gz.msgs.Boolean` konusunda yayınlanır. | LED ve röle C++ yazmadan görülür. Listede olmayan pine yazmak yine hatadır: yanlış numara sessiz kalmaz. | `Config.cc`, `System.cc` |
 | **HAL motoru bilmez, PWM kanalını ve pini bilir.** Motor sürücüsünü uygulama kullanır (`motor.hpp`), eklenti taklit eder. | Gerçek MCU'da da "motor" yoktur. Yön pini ve kablolama hataları simülasyonda görülür. Bedeli: her sürücü tipi eklentide ayrıca modellenir. | `hal.hpp`, `Motor.hh`, `Config.cc` |
 | **Sürücü tipi şimdilik yalnızca PWM+DIR'dir** (`pwm_dir`): yön pini yüksekken ileri, PWM 0 iken fren. | En yaygın tiplerden biridir. UART ya da CAN'li sürücüler bu katmanı kullanamaz. | `Motor.hh`, `Config.cc`, `motor.hpp` |
 | **Kanal ve pin numaraları mantıksaldır**, `PA8` gibi gerçek adlar yalnızca kartın HAL'inde durur. | Uygulama tek bir karta bağlanmaz. | `robot.h`, `halzebo.yaml` |
@@ -28,8 +29,16 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 | **Uygulama fizik ile aynı iş parçacığında, simülasyon saatiyle çalışır.** | Sonuç bilgisayarın hızına bağlı kalmaz; duraklatınca MCU da durur. `period_us` fizik adımının tam katı değilse eklenti çalışmayı reddeder, yoksa aralıklar düzensiz olurdu. | `System.cc` |
 | **Edge bağlantısı sanal seri porttur** (pseudo-terminal), Gazebo ya da ROS konusu değil. | Edge kodu da değişmeden gerçek robota geçer: yalnızca `port` parametresi `/dev/ttyACM0` olur. Çerçeveleme ve bozuk bayt hataları simülasyonda da görülür. Hat hızı ve gecikme henüz taklit edilmiyor. | `SerialPort.cc`, `tamr_base` |
 | **Motor, doğrusal hız-tork eğrisi ve tork sınırıdır.** | Üç sayı motor veri sayfasında bulunur ve en önemli iki sınırı verir: hızlandıkça düşen tork ve sürücünün akım sınırı. Sürtünme, ölü bölge, pil gerilimi düşüşü yok. | `Motor.hh` |
-| **Yapılandırma YAML dosyasıdır, SDF yalnızca yolunu taşır.** | Robot modeline dokunmadan değişir, hata iletisi satır numarası verir. Bilinmeyen alan hatadır: yazım yanlışı sessizce varsayılana düşmez. | `Config.cc` |
+| **Yapılandırma YAML dosyasıdır, SDF yalnızca yolunu taşır.** | Göreli yol model dosyasının klasörüne göredir, Gazebo'nun açıldığı yere bağlı kalmaz. Robot modeline dokunmadan değişir, hata iletisi satır numarası verir. Bilinmeyen alan hatadır: yazım yanlışı sessizce varsayılana düşmez. | `Config.cc` |
 | **Yapılandırma hatasında Gazebo açık kalır, robot sürülmez.** | Eldeki eklemleri sayan ileti terminalde kalır. | `System::Configure` |
+
+## Küçük örnek (halzebo_example)
+
+| Karar | Neden |
+|---|---|
+| **Kopyalanacak bütün bir pakettir**: model, YAML, uygulama, ESP32 projesi ve test. | Yeni kullanıcı parçaları kendisi birleştirmesin; colcon testleri örneğin hep çalıştığını gösterir. |
+| **ROS ve launch dosyası yoktur**, `gz sim` ile açılır. | İlk denemede öğrenilecek şey azalır. |
+| **Kol yatay döner.** | Yerçekimi yük bindirmez, tek satırlık oransal denetim yeter. |
 
 ## Deneme robotu (tamr)
 
@@ -56,7 +65,9 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 
 | Karar | Neden |
 |---|---|
-| **PlatformIO ve ESP-IDF kullanılır**, `tamr_firmware/esp32` ayrı bir projedir; colcon onu derlemez. | ROS çalışma alanı ESP araçlarını istemez. Uygulama (`app.hpp`) ve protokol kopyalanmaz, yerinden derlenir. |
+| **`Esp32Hal` Halzebo'dadır** (`halzebo/esp32`, bir ESP-IDF bileşeni); robot yalnızca pinlerini yazar. | Her robot aynı 150 satırı kopyalamasın. Bedeli: PWM frekansı (20 kHz) ve seri port (dahili USB) sabittir; başkası gerekirse sınıf değişir. |
+| **Pinin yönü listede yazılır** (`output`, `input_pullup`...), ilk kullanıma bakılmaz. | Çıkışlar açılışta, uygulama başlamadan düşük olur; girişe yazmak hata iletisi verir. |
+| **PlatformIO ve ESP-IDF kullanılır**, `esp32` klasörleri ayrı projelerdir; colcon onları derlemez. | ROS çalışma alanı ESP araçlarını istemez. Uygulama (`app.hpp`) ve protokol kopyalanmaz, yerinden derlenir. |
 | **Seri port kartın dahili USB'sidir**, günlük iletileri UART0'a gider. | Ek çevirici gerekmez, protokolün arasına yazı karışmaz. Gerçek hız 115200 baud ile sınırlı değildir. |
 | **Uygulama 1. çekirdekte, FreeRTOS göreviyle 10 ms'de bir çalışır.** | USB ve sistem işleri 0. çekirdekte kalır, adım zamanlamasını bozmaz. |
 | **`step()` bir saniye takılırsa kart yeniden başlar.** | LEDC son PWM değerini sürdürürdü; takılan yazılım motoru döndürmeye devam etmemeli. |

@@ -5,7 +5,7 @@
 /// olduğunu bilmez. Board, uygulamanın kullandığı aygıtları toplayan sade bir yapıdır:
 ///
 ///     struct EspBoard {
-///         EspHal hal;    // her kartta bulunan ortak donanım: aşağıdaki Hal
+///         Esp32Hal hal;  // her kartta bulunan ortak donanım: aşağıdaki Hal
 ///         Mpu6050 imu;   // kullanıcının kendi aygıtı; Halzebo'nun bilmesi gerekmez
 ///     };
 ///
@@ -15,7 +15,7 @@
 /// Ortak donanım Hal'den kendi adıyla türer (CRTP) ve kullandığı işlevlerin `_impl`
 /// karşılığını yazar:
 ///
-///     class EspHal : public halzebo::Hal<EspHal> {
+///     class Esp32Hal : public halzebo::Hal<Esp32Hal> {
 ///     public:
 ///         void pwm_write_impl(std::uint8_t channel, float duty) { ... }
 ///         ...
@@ -25,7 +25,7 @@
 /// Uygulama, kartında karşılığı olmayan bir işlevi çağırırsa derlenmez.
 ///
 /// Kanal, pin ve enkoder numaraları mantıksaldır, kartın pin adları (PA8 gibi) değildir.
-/// Neye bağlı olduklarını simülasyonda halzebo.yaml, gerçek kartta türetilen sınıf belirler.
+/// Neye bağlı olduklarını simülasyonda halzebo.yaml, gerçek kartta türetilen sınıf (ESP32'de esp32_hal.hpp) belirler.
 ///
 /// Uygulama sınıfı iki işlev sunar:
 ///   - `void init()`: açılışta bir kez.

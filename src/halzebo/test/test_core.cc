@@ -151,6 +151,16 @@ TEST(Config, ChecksTheInputs)
         "'pin: 4' zaten kullanılıyor"));
 }
 
+TEST(Config, ChecksTheOutputs)
+{
+    const std::string head = "app: x.so\nperiod_us: 1000\ninputs: [{pin: 4, topic: /stop}]\n";
+    EXPECT_EQ(config_error(head + "outputs: [{pin: 1}, {pin: 2, visual: led, topic: /led}]\n"), "");
+    EXPECT_TRUE(contains(config_error(head + "outputs: [{pin: 1, led: x}]\n"),
+                         "bilinmeyen alan 'led'"));
+    EXPECT_TRUE(contains(config_error(head + "outputs: [{pin: 4}]\n"),
+                         "'pin: 4' zaten kullanılıyor"));
+}
+
 TEST(SerialPort, CarriesRawBytesBothWays)
 {
     const std::string link = testing::TempDir() + "halzebo_test_port";

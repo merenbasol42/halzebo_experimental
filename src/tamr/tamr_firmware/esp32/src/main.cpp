@@ -2,8 +2,7 @@
 /// @brief MCU kodunun ESP32-S3 girişi, gerçek robot için.
 
 #include "app.hpp"
-#include "esp_hal.hpp"
-#include "run_app.hpp"
+#include "pins.hpp"
 
 namespace {
 
@@ -14,7 +13,7 @@ struct NoImu {
 };
 
 struct EspBoard {
-    tamr::EspHal hal;
+    halzebo::Esp32Hal hal{tamr::kPins};
     NoImu imu;
 };
 
@@ -26,5 +25,5 @@ tamr::App app{board};
 extern "C" void app_main()
 {
     board.hal.begin();
-    tamr::run_app(app);
+    halzebo::run_app(app, 10);
 }
