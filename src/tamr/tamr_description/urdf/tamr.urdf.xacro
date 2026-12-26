@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="tamr">
+
+    <!-- Yalnızca simülasyonda verilir: MCU yazılımını çalıştıran Halzebo eklentisinin
+         yapılandırması ve açacağı seri port. Boşsa eklenti eklenmez (gerçek robot). -->
+    <xacro:arg name="mcu_config" default=""/>
+    <xacro:arg name="mcu_port" default="/tmp/tamr-mcu"/>
+
+    <xacro:include filename="common.xacro"/>
+    <xacro:include filename="base.xacro"/>
+    <xacro:include filename="imu.xacro"/>
+    <xacro:include filename="lidar.xacro"/>
+    <xacro:include filename="camera.xacro"/>
+    <xacro:include filename="gazebo.xacro"/>
+
+</robot>

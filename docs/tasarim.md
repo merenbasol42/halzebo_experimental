@@ -6,9 +6,9 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 ```
  ROS 2                 seri port              Gazebo süreci
 ┌─────────────┐   ┌──────────────────┐   ┌─────────────────────────────────────┐
-│ edge_bridge │◄─►│/tmp/test-amr-mcu*│◄─►│ halzebo-system ──hal.hpp── app.hpp   │
-│ cmd_vel,odom│   │ (sanal terminal) │   │   │ motor modeli, enkoder  (MCU kodu)│
-└─────────────┘   └──────────────────┘   │   └─► eklemler                       │
+│ base_driver │◄─►│ /tmp/tamr-mcu-*  │◄─►│ halzebo-system ──hal.hpp── app.hpp  │
+│ odometry    │   │ (sanal terminal) │   │   │ motor modeli, enkoder (MCU kodu)│
+└─────────────┘   └──────────────────┘   │   └─► eklemler                      │
                                          └─────────────────────────────────────┘
 ```
 
@@ -24,25 +24,32 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 | **PWM yalnızca doluluk oranıdır, enkoder hazır sayaçtır**; dalga ve A/B kenarları üretilmez. | Fizik adımı (1 ms) ikisini de göremez. Gerçek kartta da ikisini zamanlayıcı donanımı yapar. | `hal.hpp` |
 | **Uygulama `init` ve `step` sunar, `main` yazmaz.** | Gazebo adımı bekletilemez. Sabit aralıkla çağrılan bir işlev hem zamanlayıcı kesmesine hem fizik adımına oturur. Bedeli: içinde `while(1)` ya da `delay()` olan kod olduğu gibi çalışmaz. | Uygulama ve eklenti; bloklayan kod için ayrı iş parçacığı gerekir |
 | **Uygulama ayrı bir `.so`'dur, eklenti onu `dlopen` ile yükler.** | Eklenti robotu bilmeden derlenir. MCU kodu değişince Gazebo eklentisi derlenmez. gdb, Gazebo sürecinde doğrudan `app.hpp`'de durur. Bedeli: MCU kodu çökerse Gazebo da çöker, ve aynı uygulama iki robotta birden çalışamaz (uygulama nesnesi `.so` içinde tektir; eklenti bunu hatayla reddeder). | `App.cc` |
-| **Kartı giriş dosyası seçer**: Gazebo için `gazebo_main.cpp` içindeki `HALZEBO_APP(test_amr::App, halzebo::GazeboBoard)`, gerçek kart için onun kendi giriş dosyası. | Uygulama kodunda `#ifdef` ya da değiştirilecek satır kalmaz; karta geçerken geri çevirmeyi unutmak olanaksızdır. | `gazebo_hal.hpp`, giriş dosyaları |
+| **Kartı giriş dosyası seçer**: Gazebo için `gazebo_main.cpp` içindeki `HALZEBO_APP(tamr::App, GazeboBoard)`, gerçek kart için onun kendi giriş dosyası. | Uygulama kodunda `#ifdef` ya da değiştirilecek satır kalmaz; karta geçerken geri çevirmeyi unutmak olanaksızdır. | `gazebo_hal.hpp`, giriş dosyaları |
 | **Uygulama fizik ile aynı iş parçacığında, simülasyon saatiyle çalışır.** | Sonuç bilgisayarın hızına bağlı kalmaz; duraklatınca MCU da durur. `period_us` fizik adımının tam katı değilse eklenti çalışmayı reddeder, yoksa aralıklar düzensiz olurdu. | `System.cc` |
-| **Edge bağlantısı sanal seri porttur** (pseudo-terminal), Gazebo ya da ROS konusu değil. | Edge kodu da değişmeden gerçek robota geçer: yalnızca `port` parametresi `/dev/ttyACM0` olur. Çerçeveleme ve bozuk bayt hataları simülasyonda da görülür. Hat hızı ve gecikme henüz taklit edilmiyor. | `SerialPort.cc`, `edge_bridge.cpp` |
+| **Edge bağlantısı sanal seri porttur** (pseudo-terminal), Gazebo ya da ROS konusu değil. | Edge kodu da değişmeden gerçek robota geçer: yalnızca `port` parametresi `/dev/ttyACM0` olur. Çerçeveleme ve bozuk bayt hataları simülasyonda da görülür. Hat hızı ve gecikme henüz taklit edilmiyor. | `SerialPort.cc`, `tamr_base` |
 | **Motor, doğrusal hız-tork eğrisi ve tork sınırıdır.** | Üç sayı motor veri sayfasında bulunur ve en önemli iki sınırı verir: hızlandıkça düşen tork ve sürücünün akım sınırı. Sürtünme, ölü bölge, pil gerilimi düşüşü yok. | `Motor.hh` |
 | **Yapılandırma YAML dosyasıdır, SDF yalnızca yolunu taşır.** | Robot modeline dokunmadan değişir, hata iletisi satır numarası verir. Bilinmeyen alan hatadır: yazım yanlışı sessizce varsayılana düşmez. | `Config.cc` |
 | **Yapılandırma hatasında Gazebo açık kalır, robot sürülmez.** | Eldeki eklemleri sayan ileti terminalde kalır. | `System::Configure` |
 
-## Test robotu
+## Deneme robotu (tamr)
 
 | Karar | Neden |
 |---|---|
-| **Test robotu bu depodadır ve tek pakettir** (`test_amr`), başka bir robotun reposuna bağlı değildir. | Halzebo'yu denemek için ikinci bir çalışma alanı gerekmez; başka bir robottaki değişiklik testleri bozamaz. |
-| **Robot basittir**: kutu gövde, iki tahrik tekeri, dört avare teker, lidar, kamera. Hazır 3B model yoktur. | Denenen robot değil Halzebo'dur. |
+| **Robot bu depodadır**, başka bir robotun reposuna bağlı değildir. | Halzebo'yu denemek için ikinci bir çalışma alanı gerekmez; başka bir robottaki değişiklik testleri bozamaz. |
+| **Gerçek bir AMR'deki gibi paketlere bölünmüştür**; simülasyon (`tamr_gazebo`) en üsttedir, hiçbir paket ona bağlı değildir. | Gerçek robotun bilgisayarına Gazebo ve MCU kodu kurulmaz, `robot.launch.py` orada da aynıdır. |
+| **Odometriyi MCU değil bilgisayar hesaplar.** MCU ham tik, tekerlek hızı ve IMU yollar; `base_driver` bunları yayınlar, `odometry` onlara abone olur. | Tekerlek ölçüsü ya da birleştirme yöntemi değişince MCU'ya yeniden yazılım atılmaz; ham veri bag'e kaydedilip odometri sonradan yeniden hesaplanabilir. |
+| **Gazebo'nun DiffDrive, OdometryPublisher ve JointStatePublisher eklentileri yoktur.** | Simülasyon, robotun bilemeyeceği bir şeyi (kusursuz konum) yazılıma sızdırmasın. |
+| **Yol tekerleklerden, dönüş jiroskoptan gelir**; jiroskobun sıfır kayması robot dururken öğrenilir. `use_imu: false` yalnızca tekerlekleri kullanır. | Dönerken tekerlek kayar ve tekerlek aralığı tam bilinmez. `robot_localization` (EKF) aynı konulara takılabilir; bu iki sensör için gerekmedi. |
+| **Damgalar MCU'nun saatinden gelir**, ROS saatiyle farkı yavaşça süzülür (`mcu_state.hpp`). | İletinin geldiği an, seri hattın ve işletim sisteminin gecikme oynamalarını taşır; SLAM taramayı yanlış konuma yerleştirirdi. |
+| **Protokol ayrı bir pakettir, sürüm numarası taşır.** Sürücü başka sürüm konuşan MCU'ya komut yollamaz. | MCU ve bilgisayar aynı dosyayı derler; biri güncellenip öbürü unutulursa sessizce yanlış anlamak yerine hata verir. |
+| **ros2_control kullanılmaz.** | Tekerlek denetimi zaten MCU'dadır; bilgisayarda yalnızca ince bir sürücü kalır. |
+| **nav2_bringup kullanılmaz**, dört Nav2 sunucusu doğrudan açılır. Yol izleyici Regulated Pure Pursuit, planlayıcı Smac 2D'dir. | Açılan her düğüm launch dosyasında görünür. Hız yumuşatıcıya gerek yoktur: ivmeyi MCU sınırlar. |
+| **Acil durdurma MCU'dadır**: buton basılıyken PWM kesilir. | Bilgisayar ya da ROS takılsa da çalışır. |
+| **MCU kodu 0.6 saniye komut almazsa durur.** | Bağlantı koparsa robot gitmeyi sürdürmemeli. |
+| **Robotun gövdesi basittir**: kutu, iki tahrik tekeri, dört avare teker. Hazır 3B model yoktur. | Denenen robotun görünüşü değil yazılımıdır. |
 | **Avare tekerler sürtünmesiz, sabit kürelerdir.** | Dönen çatal modellenmez. Bedeli: avare tekerin yön değiştirirken robotu itmesi simülasyonda görülmez. |
 | **Tahrik tekerinin çarpışma şekli ince disktir**, görseli geniştir. | Geniş silindir yere iç kenarından basıyor, robot odometriden %10 fazla dönüyordu. |
-| **Sürüş eklentisini xacro argümanı seçer** (`drive:=halzebo` ya da `gz`). | Aynı robot iki sürüşle karşılaştırılabilir. |
-| **Lidar ve kamera MCU'dan geçmez**, doğrudan ROS'a köprülenir. | Gerçek robotta da genellikle Edge'e bağlıdırlar. |
-| **Protokol tek dosyadır** (`firmware/protocol.h`), MCU ve `edge_bridge` aynısını derler. | İki tarafın ayrışması olanaksız olur. |
-| **MCU kodu 0.6 saniye komut almazsa durur.** | Bağlantı koparsa robot gitmeyi sürdürmemeli. DiffDrive'da bu yoktur, son komutla sonsuza dek gider. |
+| **Lidar ve kamera MCU'dan geçmez**, doğrudan ROS'a köprülenir. | Gerçek robotta da genellikle bilgisayara bağlıdırlar. |
 | **Motor, sürücü ve enkoder değerleri varsayımdır.** | Ortada gerçek bir robot yok; değerler 7 kg'lık bir robota göre seçildi. |
 
 ## Tekrarlanabilirlik
@@ -56,5 +63,6 @@ hangi adımda ulaştığı ROS'un ve işletim sisteminin zamanlamasına bağlıd
 
 1. Yük altında denemek: ileri besleme yüksüz robota göredir.
 2. HAL'i gerçek bir kartta karşılamak (örneğin `EspBoard`): "aynı kod, iki ortam"ın asıl kanıtı.
-3. Seri hattın hızını, gecikmesini ve bayt kaybını taklit etmek; MCU saatini ROS saatiyle eşlemek
-   (`odom` şimdi iletinin geldiği anın damgasını taşıyor).
+3. Seri hattın hızını, gecikmesini ve bayt kaybını taklit etmek.
+4. IMU'ya gürültü ve sıfır kayması eklemek: simülasyondaki jiroskop kusursuz, bu yüzden odometri
+   gerçekte olacağından iyi görünüyor.

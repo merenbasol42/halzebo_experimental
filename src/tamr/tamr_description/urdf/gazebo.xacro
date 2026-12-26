@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <!-- Tekerlekleri robotun kendi MCU yazılımı sürer. Gazebo'nun DiffDrive ya da
+         JointStatePublisher eklentisi yoktur: odometri ve eklem açıları seri porttan gelir. -->
+    <xacro:property name="mcu_config" value="$(arg mcu_config)"/>
+    <xacro:if value="${mcu_config != ''}">
+        <gazebo>
+            <plugin filename="halzebo-system" name="halzebo::System">
+                <config>${mcu_config}</config>
+                <serial>$(arg mcu_port)</serial>
+            </plugin>
+        </gazebo>
+    </xacro:if>
+
+</robot>
