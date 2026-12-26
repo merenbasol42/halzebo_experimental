@@ -38,7 +38,8 @@ public:
     void step()
     {
         const std::uint32_t now = board_.hal.time_us();
-        const float dt = static_cast<float>(now - state_.time_us) * 1e-6f;
+        const std::uint32_t elapsed = now - state_.time_us;
+        const float dt = static_cast<float>(elapsed) * 1e-6f;
         state_.time_us = now;
         if (dt <= 0.0f) {
             return;  // açılıştaki ilk adım: hız henüz hesaplanamaz
@@ -55,11 +56,13 @@ public:
             drive(dt);
         }
 
-        if (now - state_.sent_state_us >= STATE_PERIOD_US) {
+        // Yarım adım pay: gerçek saat biraz oynar, 19.999 ms'de gönderim sonraki adıma kalmasın
+        const std::uint32_t due = now + elapsed / 2u;
+        if (due - state_.sent_state_us >= STATE_PERIOD_US) {
             state_.sent_state_us = now;
             send_state();
         }
-        if (now - state_.sent_status_us >= STATUS_PERIOD_US) {
+        if (due - state_.sent_status_us >= STATUS_PERIOD_US) {
             state_.sent_status_us = now;
             send_status();
         }

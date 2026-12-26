@@ -52,6 +52,19 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 | **Lidar ve kamera MCU'dan geçmez**, doğrudan ROS'a köprülenir. | Gerçek robotta da genellikle bilgisayara bağlıdırlar. |
 | **Motor, sürücü ve enkoder değerleri varsayımdır.** | Ortada gerçek bir robot yok; değerler 7 kg'lık bir robota göre seçildi. |
 
+## ESP32-S3 kartı
+
+| Karar | Neden |
+|---|---|
+| **PlatformIO ve ESP-IDF kullanılır**, `tamr_firmware/esp32` ayrı bir projedir; colcon onu derlemez. | ROS çalışma alanı ESP araçlarını istemez. Uygulama (`app.hpp`) ve protokol kopyalanmaz, yerinden derlenir. |
+| **Seri port kartın dahili USB'sidir**, günlük iletileri UART0'a gider. | Ek çevirici gerekmez, protokolün arasına yazı karışmaz. Gerçek hız 115200 baud ile sınırlı değildir. |
+| **Uygulama 1. çekirdekte, FreeRTOS göreviyle 10 ms'de bir çalışır.** | USB ve sistem işleri 0. çekirdekte kalır, adım zamanlamasını bozmaz. |
+| **`step()` bir saniye takılırsa kart yeniden başlar.** | LEDC son PWM değerini sürdürürdü; takılan yazılım motoru döndürmeye devam etmemeli. |
+| **Enkoder farkları her okumada toplanır**, donanım sayacının taşma kesmesi kullanılmaz. | PCNT 16 bittir. Kesme ile okuma arasındaki yarış ortadan kalkar; bedeli en az 100 ms'de bir okumaktır, uygulama 10 ms'de okur. |
+| **Acil durdurma butonu normalde kapalıdır**, pin dahili dirençle yükselir. | Kopan kablo da robotu durdurur. |
+| **`bench` programı motoru karttaki bir kesmeyle taklit eder**, sinyaller gerçek pinlerden geçer. | LEDC, PCNT, USB ve zamanlama, motor ve kablo olmadan denenir. Motorun elektriği, gürültü ve gerçek yük denenmez. |
+| **Ölçümler yarım adım payla gönderilir.** | İlk kart denemesinde bulundu: gerçek saat birkaç mikrosaniye oynadığı için 20 ms'lik gönderim ara sıra 30 ms'ye kayıyordu. Gazebo'nun saati kusursuz olduğundan simülasyonda görülmedi. |
+
 ## Tekrarlanabilirlik
 
 `test_simulation.py`, Gazebo'yu adım adım ilerletir ve komutları hep aynı simülasyon anında yollar:
@@ -62,7 +75,7 @@ hangi adımda ulaştığı ROS'un ve işletim sisteminin zamanlamasına bağlıd
 ## Sıradaki adımlar
 
 1. Yük altında denemek: ileri besleme yüksüz robota göredir.
-2. HAL'i gerçek bir kartta karşılamak (örneğin `EspBoard`): "aynı kod, iki ortam"ın asıl kanıtı.
+2. ESP32-S3'e gerçek motor sürücüsü, enkoder ve IMU bağlamak; kart şimdilik sanal tekerleklerle denendi.
 3. Seri hattın hızını, gecikmesini ve bayt kaybını taklit etmek.
 4. IMU'ya gürültü ve sıfır kayması eklemek: simülasyondaki jiroskop kusursuz, bu yüzden odometri
    gerçekte olacağından iyi görünüyor.

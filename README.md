@@ -149,7 +149,45 @@ HALZEBO_APP(tamr::App, GazeboBoard)                  // Gazebo: firmware/gazebo_
 static EspBoard board; static tamr::App app{board};  // ESP32: açılışta app.init(), her 10 ms'de app.step()
 ```
 
-ESP32 örneği arayüzü gösteren bir taslaktır; depoda çalışan bir `EspHal` henüz yok.
+Çalışan `EspHal`, ESP32-S3 (N16R8) için
+[`tamr_firmware/esp32`](src/tamr/tamr_firmware/esp32) içindedir.
+
+### ESP32-S3'e yüklemek
+
+[PlatformIO](https://platformio.org) ister; ilk derleme ESP-IDF'i indirir (birkaç GB). Kart, üstündeki
+çipin kendi USB'sinden bağlanır ve bilgisayarda `/dev/ttyACM0` olur.
+
+```bash
+cd src/tamr/tamr_firmware/esp32
+pio run -e bench -t upload          # motorsuz deneme
+python3 -m pytest test_board.py     # karttaki kodu ölçer, yaklaşık 1 dakika
+pio run -e tamr -t upload           # gerçek robot
+```
+
+**`bench`**, motor ve kablo olmadan denemek içindir: kart, sürücünün göreceği PWM ve yön pinlerini
+kendisi okur, enkoder dalgasını enkoder pinlerine kendisi basar. Uygulama ve `EspHal` gerçek robottakiyle
+aynıdır. BOOT düğmesi acil durdurmadır. Pinlerden birine bir şey bağlıysa hiçbirini sürmeden durur.
+Yüklüyken robot ROS'tan sürülebilir:
+
+```bash
+ros2 launch tamr_bringup robot.launch.py port:=/dev/ttyACM0
+```
+
+**`tamr`** için kablolama ([`pins.hpp`](src/tamr/tamr_firmware/esp32/src/pins.hpp)):
+
+| | Sol | Sağ |
+|---|---|---|
+| PWM (20 kHz) | GPIO 4 | GPIO 5 |
+| Yön (yüksek: ileri) | GPIO 6 | GPIO 7 |
+| Enkoder A, B | GPIO 15, 16 | GPIO 17, 18 |
+
+Acil durdurma butonu GPIO 8 ile toprak arasına, **normalde kapalı** bağlanır: basınca da kablo kopunca
+da robot durur. Buton takılı değilken robot bu yüzden hiç sürülmez. Pinler 3.3 V'tur; 5 V'luk
+enkoder doğrudan bağlanmaz.
+
+`tamr` programında henüz IMU yoktur, ölçümü hep sıfırdır. IMU eklenene kadar
+[`base.yaml`](src/tamr/tamr_base/config/base.yaml) içinde `use_imu: false` yapılmalıdır, yoksa odometri
+robotun döndüğünü görmez.
 
 ### Kendi sensörünüzü eklemek
 
@@ -201,8 +239,8 @@ Halzebo, mikrodenetleyici (MCU) yazılımını Gazebo simülasyonuna bağlamayı
 
 > **Durum:** Erken deneme. Aşağıda anlatılanlar hedeflerdir; bugün yalnızca ilk dilimi çalışıyor.
 >
-> - **Çalışıyor:** MCU kodu Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder, IMU ve anahtar okuyor, seri port üzerinden ROS 2 ile haberleşiyor; aynı kod Gazebo'suz da test ediliyor.
-> - **Henüz yok:** gerçek MCU'da çalışan HAL, CAN, I2C ve analog giriş, aynı uygulamayı birden çok robotta çalıştırma, bloklayan (`while(1)`, `delay`) MCU kodu.
+> - **Çalışıyor:** MCU kodu Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder, IMU ve anahtar okuyor, seri port üzerinden ROS 2 ile haberleşiyor; aynı kod Gazebo'suz da test ediliyor. Aynı kod ESP32-S3'te de çalışıyor, ama şimdilik yalnızca sanal tekerleklerle denendi.
+> - **Henüz yok:** gerçek motorlarla deneme, ESP32'de IMU, CAN, I2C ve analog giriş, aynı uygulamayı birden çok robotta çalıştırma, bloklayan (`while(1)`, `delay`) MCU kodu.
 
 ## Neden?
 

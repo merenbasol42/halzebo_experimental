@@ -248,6 +248,27 @@ TEST_F(Firmware, ReportsMeasurements)
     EXPECT_EQ(last_status().protocol_version, PROTOCOL_VERSION);
 }
 
+TEST_F(Firmware, ReportsSteadilyWhenTheClockJitters)
+{
+    // Gerçek kartta adımlar birkaç mikrosaniye oynar; Gazebo'da hep tam 10 ms'dir
+    const std::uint32_t start = robot.time_us_now;
+    for (std::uint32_t i = 1; i <= 100; ++i) {
+        robot.time_us_now = start + i * 10000u + (i * 7u) % 5u;
+        app.step();
+    }
+    frame_parser_t parser{};
+    int states = 0;
+    int statuses = 0;
+    for (const auto byte : robot.from_mcu) {
+        if (frame_push(&parser, byte)) {
+            states += parser.buffer[1] == MESSAGE_STATE;
+            statuses += parser.buffer[1] == MESSAGE_STATUS;
+        }
+    }
+    EXPECT_EQ(states, 50);
+    EXPECT_EQ(statuses, 5);
+}
+
 TEST_F(Firmware, IgnoresCorruptAndInvalidCommands)
 {
     send(0.5f, 0.0f);
