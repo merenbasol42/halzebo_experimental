@@ -4,35 +4,71 @@ Bu repo, Halzebo'nun geliştirilmesi ve denenmesi için oluşturulmuş bir çal�
 
 ## Çalışma alanı
 
-Repo kökü doğrudan bir colcon çalışma alanıdır (ROS 2 Jazzy, Gazebo Harmonic).
+Repo kökü doğrudan bir colcon çalışma alanıdır (ROS 2 Jazzy, Gazebo Harmonic). Deneme robotu
+[Kasva](https://github.com/merenbasol42/kasva_ws)'dır; modeli ve dünyaları kendi reposundan gelir.
 
 | Paket | Görevi |
 |---|---|
-| `src/halzebo` | Halzebo'nun Gazebo eklentisi. Robottan habersizdir. |
-| `src/amr_description` | Deneme robotu: diferansiyel sürüşlü, lidarlı bir AMR |
-| `src/amr_simulate` | Gazebo dünyası, ROS köprüsü ve launch dosyası |
+| `src/halzebo` | HAL başlığı (`hal.h`) ve MCU kodunu çalıştıran Gazebo eklentisi. Robottan habersizdir. |
+| `src/kasva_halzebo` | Kasva'nın MCU kodu (`firmware/`), motor ve enkoder yapılandırması (`config/`), ROS köprüsü ve launch dosyası |
 
-`amr_*` paketleri `halzebo`'yu kullanabilir, tersi olmaz. Halzebo olgunlaştığında kendi reposuna böyle taşınabilecek.
+`kasva_halzebo`, `halzebo`'yu kullanabilir, tersi olmaz. Halzebo olgunlaştığında kendi reposuna böyle taşınabilecek.
+
+### Kurulum
+
+Önce Kasva derlenir, sonra bu çalışma alanı onun üstüne kurulur. İki repo yan yana durmalıdır:
 
 ```bash
+git clone https://github.com/merenbasol42/kasva_ws.git ../kasva_ws    # yoksa
 source /opt/ros/jazzy/setup.bash
+(cd ../kasva_ws && rosdep install --from-paths src --ignore-src -r -y && colcon build --symlink-install)
+
+source ../kasva_ws/install/setup.bash
 rosdep install --from-paths src --ignore-src -y
 colcon build --symlink-install
-source install/setup.bash
+```
 
-ros2 launch amr_simulate sim.launch.py
+### Çalıştırma
+
+Her yeni terminalde `source install/setup.bash`; `kasva_ws`'yi de kendisi yükler.
+
+```bash
+ros2 launch kasva_halzebo gazebo.launch.py
 ros2 run teleop_twist_keyboard teleop_twist_keyboard   # başka bir terminalde
 ```
 
+Tuşu basılı tutun: MCU kodu 0.6 saniye komut almazsa robotu durdurur (`drive:=gz` durdurmaz).
+
 | Launch argümanı | Varsayılan | Açıklama |
 |---|---|---|
-| `drive` | `gz` | Tekerlekleri kim sürüyor: `gz` (Gazebo'nun hazır DiffDrive eklentisi) veya `halzebo` |
-| `world` | `room.sdf` | `src/amr_simulate/worlds` altındaki dünya dosyası |
+| `drive` | `halzebo` | Tekerlekleri kim sürüyor: `halzebo` (Kasva'nın MCU kodu) veya karşılaştırma için `gz` (Gazebo'nun hazır DiffDrive eklentisi) |
+| `world` | `warehouse` | `kasva_simulate` paketindeki dünya: `warehouse`, `factory`, `highbay`, `shipping` |
 | `headless` | `false` | `true` ise Gazebo arayüzü açılmaz |
 | `rviz` | `true` | `false` ise RViz açılmaz |
 | `nvidia` | `false` | `true` ise Gazebo ve RViz NVIDIA kartında çizilir (çift ekran kartlı bilgisayarlar için) |
 
-> `drive:=halzebo` şimdilik yalnızca eklentiyi yükler. Eklenti henüz bir iskelet olduğu için robot hareket etmez, `odom` da yayınlanmaz.
+### Test
+
+```bash
+colcon test && colcon test-result --verbose
+```
+
+MCU kodu iki ayrı ortamda denenir: `test_firmware` Gazebo'suz, sahte bir HAL ile; `test_kasva.py`
+Gazebo'da, Kasva'nın üstünde. İkisi de pencere ve donanım istemez.
+
+### MCU kodunu değiştirmek
+
+`src/kasva_halzebo/firmware/app.c` uygulamanın kendisidir, donanıma yalnızca
+[`hal.h`](src/halzebo/include/halzebo/hal.h) ile erişir. Değiştirip yeniden derleyin, simülasyonu
+yeniden başlatın. Motorların, enkoderlerin hangi eklemde olduğu ve sınırları
+`src/kasva_halzebo/config/halzebo.yaml` içindedir.
+
+Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için simülasyonu `headless:=true` ile
+açın, `sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break app_step` ve `continue` yazın.
+
+Kendi robotunuz için `kasva_halzebo` örnek alınabilir: uygulama CMake'te `halzebo_add_app` ile
+derlenir, eklenti robotun modeline `<plugin filename="halzebo-system" name="halzebo::System">`
+olarak eklenir. Kararlar ve nedenleri: [docs/tasarim.md](docs/tasarim.md).
 
 ## Halzebo nedir?
 
@@ -40,7 +76,10 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard   # başka bir terminalde
 
 Halzebo, mikrodenetleyici (MCU) yazılımını Gazebo simülasyonuna bağlamayı amaçlayan bir projedir. Adı HAL (donanım soyutlama katmanı) ve Gazebo kelimelerinin birleşiminden gelir.
 
-> **Durum:** Proje tasarım aşamasındadır. Aşağıda anlatılanlar hedeflerdir, henüz kullanılabilir bir sürüm yoktur.
+> **Durum:** Erken deneme. Aşağıda anlatılanlar hedeflerdir; bugün yalnızca ilk dilimi çalışıyor.
+>
+> - **Çalışıyor:** MCU kodu Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder okuyor, seri port üzerinden ROS 2 ile haberleşiyor; aynı kod Gazebo'suz da test ediliyor.
+> - **Henüz yok:** gerçek MCU'da çalışan HAL, IMU ve lift gibi başka donanımlar, aynı uygulamayı birden çok robotta çalıştırma, bloklayan (`while(1)`, `delay`) MCU kodu.
 
 ## Neden?
 

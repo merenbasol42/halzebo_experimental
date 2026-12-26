@@ -3,7 +3,7 @@
 <package format="3">
   <name>halzebo</name>
   <version>0.0.0</version>
-  <description>MCU uygulama kodunu Gazebo'ya bağlayan sistem eklentisi (deneysel).</description>
+  <description>MCU uygulama kodunu bir HAL üzerinden Gazebo'da çalıştıran sistem eklentisi (deneysel).</description>
   <maintainer email="merenbasol@gmail.com">meren</maintainer>
   <license>TODO: License declaration</license>
 
@@ -11,6 +11,9 @@
 
   <depend>gz_plugin_vendor</depend>
   <depend>gz_sim_vendor</depend>
+  <depend>yaml_cpp_vendor</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
