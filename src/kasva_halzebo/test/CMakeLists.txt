@@ -1,9 +1,8 @@
 find_package(ament_cmake_gtest REQUIRED)
 find_package(ament_cmake_pytest REQUIRED)
 
-# MCU kodu bu kez Gazebo'suz: hal.h'nin karşılığını testin kendisi veriyor
-list(TRANSFORM firmware_sources PREPEND ${PROJECT_SOURCE_DIR}/)
-ament_add_gtest(test_firmware test_firmware.cc ${firmware_sources})
+# MCU kodu bu kez Gazebo'suz: HAL'in karşılığını testin kendisi veriyor
+ament_add_gtest(test_firmware test_firmware.cc ${PROJECT_SOURCE_DIR}/firmware/protocol.c)
 target_include_directories(test_firmware PRIVATE ${PROJECT_SOURCE_DIR}/firmware)
 target_link_libraries(test_firmware halzebo::hal)
 

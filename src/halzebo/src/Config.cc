@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <set>
 #include <stdexcept>
 
 #include <yaml-cpp/yaml.h>
@@ -62,18 +63,69 @@ YAML::Node read_list(const YAML::Node& root, const std::string& key)
     return list;
 }
 
+/// Kanal ya da pin numarası. `used` öncekileri tutar: aynısı iki yerde
+/// kullanılıyorsa neredeyse kesin kopyala-yapıştır hatasıdır.
+std::uint8_t read_pin(const YAML::Node& node, const std::string& key, std::set<int>& used)
+{
+    const int pin = read<int>(node, key);
+    if (pin < 0 || pin > 255) {
+        fail(node[key], "'" + key + "' 0 ile 255 arasında olmalı");
+    }
+    if (!used.insert(pin).second) {
+        fail(node[key], "'" + key + ": " + std::to_string(pin) + "' zaten kullanılıyor");
+    }
+    return static_cast<std::uint8_t>(pin);
+}
+
+InputConfig read_input(const YAML::Node& node, std::set<int>& pins)
+{
+    check_keys(node, {"pin", "joint", "above", "below", "topic"});
+    InputConfig input;
+    input.pin = read_pin(node, "pin", pins);
+    if (node["topic"]) {
+        if (node["joint"] || node["above"] || node["below"]) {
+            fail(node, "'topic' varken 'joint', 'above' ve 'below' yazılamaz");
+        }
+        input.topic = read<std::string>(node, "topic");
+        return input;
+    }
+    input.joint = read<std::string>(node, "joint");
+    input.above = static_cast<bool>(node["above"]);
+    if (input.above == static_cast<bool>(node["below"])) {
+        fail(node, "'above' ve 'below' alanlarından tam olarak biri yazılmalı");
+    }
+    const std::string key = input.above ? "above" : "below";
+    input.threshold = read<double>(node, key);
+    if (!std::isfinite(input.threshold)) {
+        fail(node[key], "'" + key + "' sonlu bir sayı olmalı");
+    }
+    return input;
+}
+
 Config parse(const YAML::Node& root)
 {
-    check_keys(root, {"app", "period_us", "motors", "encoders"});
+    check_keys(root, {"app", "period_us", "motors", "encoders", "inputs"});
     Config config;
     config.app = read<std::string>(root, "app");
     config.period_us = read<std::int64_t>(root, "period_us");
     if (config.period_us <= 0) {
         fail(root["period_us"], "'period_us' sıfırdan büyük olmalı");
     }
+    std::set<int> pwm_channels;
+    std::set<int> pins;
     for (const auto& node : read_list(root, "motors")) {
-        check_keys(node, {"joint", "stall_torque", "no_load_speed", "max_torque"});
+        check_keys(node, {"joint", "driver", "stall_torque", "no_load_speed", "max_torque"});
+        const YAML::Node driver = node["driver"];
+        if (!driver) {
+            fail(node, "'driver' eksik");
+        }
+        check_keys(driver, {"type", "pwm", "dir"});
+        const auto type = read<std::string>(driver, "type");
+        if (type != "pwm_dir") {
+            fail(driver["type"], "bilinmeyen sürücü '" + type + "'; desteklenen: pwm_dir");
+        }
         config.motors.push_back({read<std::string>(node, "joint"),
+            {read_pin(driver, "pwm", pwm_channels), read_pin(driver, "dir", pins)},
             {read_positive(node, "stall_torque"), read_positive(node, "no_load_speed"),
              read_positive(node, "max_torque")}});
     }
@@ -81,6 +133,9 @@ Config parse(const YAML::Node& root)
         check_keys(node, {"joint", "ticks_per_rev"});
         config.encoders.push_back({read<std::string>(node, "joint"),
                                    read_positive(node, "ticks_per_rev")});
+    }
+    for (const auto& node : read_list(root, "inputs")) {
+        config.inputs.push_back(read_input(node, pins));
     }
     return config;
 }

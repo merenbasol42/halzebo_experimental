@@ -1,28 +1,41 @@
 /// Eklenti Gazebo'nun içinde: havada dönen tek bir tekerlek, bir motor, bir enkoder.
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include <gz/msgs/boolean.pb.h>
 #include <gz/sim/Joint.hh>
+#include <gz/sim/Model.hh>
 #include <gz/sim/TestFixture.hh>
 #include <gz/sim/Util.hh>
 #include <gz/sim/components/JointVelocity.hh>
+#include <gz/sim/components/Model.hh>
 #include <gz/sim/components/Name.hh>
+#include <gz/transport/Node.hh>
+
+#include "halzebo/gazebo_imu.hpp"
 
 namespace {
 
-std::string world(const std::string& joint, int period_us)
+std::string world(
+    const std::string& joint, int period_us, int pwm_channel = 0,
+    const std::string& app = TEST_APP, const std::string& inputs = "",
+    const std::string& wheel = "wheel")
 {
     const std::string config = testing::TempDir() + "halzebo_test_system.yaml";
     std::ofstream(config)
-        << "app: " << TEST_APP << "\nperiod_us: " << period_us
+        << "app: " << app << "\nperiod_us: " << period_us
         << "\nmotors: [{joint: " << joint
+        << ", driver: {type: pwm_dir, pwm: " << pwm_channel << ", dir: 0}"
         << ", stall_torque: 2.0, no_load_speed: 20.0, max_torque: 1.0}]"
-        << "\nencoders: [{joint: " << joint << ", ticks_per_rev: 1000}]\n";
+        << "\nencoders: [{joint: " << joint << ", ticks_per_rev: 1000}]"
+        << "\ninputs: [" << inputs << "]\n";
     return R"(<?xml version="1.0"?>
 <sdf version="1.10"><world name="test">
   <physics name="1ms" type="ode"><max_step_size>0.001</max_step_size>
@@ -31,12 +44,12 @@ std::string world(const std::string& joint, int period_us)
   <model name="bench">
     <link name="base"/>
     <joint name="fix" type="fixed"><parent>world</parent><child>base</child></joint>
-    <link name="wheel">
+    <link name=")" + wheel + R"(">
       <inertial><mass>1</mass>
         <inertia><ixx>0.01</ixx><iyy>0.01</iyy><izz>0.01</izz></inertia></inertial>
     </link>
     <joint name="axle" type="revolute">
-      <parent>base</parent><child>wheel</child><axis><xyz>0 0 1</xyz></axis>
+      <parent>base</parent><child>)" + wheel + R"(</child><axis><xyz>0 0 1</xyz></axis>
     </joint>
     <plugin filename="halzebo-system" name="halzebo::System"><config>)" +
            config + R"(</config></plugin>
@@ -44,31 +57,61 @@ std::string world(const std::string& joint, int period_us)
 </world></sdf>)";
 }
 
-/// Dünyayı `steps` adım koşturur, tekerleğin her adımdaki hızını döndürür. `resets` kadar
-/// kez dünyayı sıfırlayıp aynı adım sayısını yineler.
+/// Dünyayı adım adım koşturur, tekerleğin her adımdaki hızını kaydeder.
+class Bench {
+public:
+    explicit Bench(const std::string& sdf) : fixture_(server_config(sdf))
+    {
+        fixture_
+            .OnPreUpdate([this](const gz::sim::UpdateInfo&, gz::sim::EntityComponentManager& ecm) {
+                axle_ = ecm.EntityByComponents(gz::sim::components::Name("axle"));
+                gz::sim::Joint(axle_).EnableVelocityCheck(ecm);
+            })
+            .OnPostUpdate(
+                [this](const gz::sim::UpdateInfo&, const gz::sim::EntityComponentManager& ecm) {
+                    const auto speed = gz::sim::Joint(axle_).Velocity(ecm);
+                    speeds.push_back(speed && !speed->empty() ? speed->at(0) : 0.0);
+                })
+            .Finalize();
+    }
+
+    void run(int steps) { fixture_.Server()->Run(true, steps, false); }
+    void reset() { fixture_.Server()->ResetAll(); }
+
+    std::vector<double> speeds;
+
+private:
+    static gz::sim::ServerConfig server_config(const std::string& sdf)
+    {
+        gz::sim::ServerConfig config;
+        config.SetSdfString(sdf);
+        return config;
+    }
+
+    gz::sim::TestFixture fixture_;
+    gz::sim::Entity axle_ = gz::sim::kNullEntity;
+};
+
+/// `steps` adım koşturur; `resets` kadar kez dünyayı sıfırlayıp aynı adım sayısını yineler.
 std::vector<double> run(const std::string& sdf, int steps, int resets = 0)
 {
-    gz::sim::ServerConfig config;
-    config.SetSdfString(sdf);
-    gz::sim::TestFixture fixture(config);
-    std::vector<double> speeds;
-    gz::sim::Entity axle = gz::sim::kNullEntity;
-    fixture
-        .OnPreUpdate([&](const gz::sim::UpdateInfo&, gz::sim::EntityComponentManager& ecm) {
-            axle = ecm.EntityByComponents(gz::sim::components::Name("axle"));
-            gz::sim::Joint(axle).EnableVelocityCheck(ecm);
-        })
-        .OnPostUpdate([&](const gz::sim::UpdateInfo&, const gz::sim::EntityComponentManager& ecm) {
-            const auto speed = gz::sim::Joint(axle).Velocity(ecm);
-            speeds.push_back(speed && !speed->empty() ? speed->at(0) : 0.0);
-        })
-        .Finalize();
-    fixture.Server()->Run(true, steps, false);
+    Bench bench(sdf);
+    bench.run(steps);
     for (int i = 0; i < resets; ++i) {
-        fixture.Server()->ResetAll();
-        fixture.Server()->Run(true, steps, false);
+        bench.reset();
+        bench.run(steps);
     }
-    return speeds;
+    return bench.speeds;
+}
+
+/// IMU'lu uygulamanın tekerleği 10 rad/s'de tuttuğu aralık
+void expect_regulated(const std::vector<double>& speeds, std::size_t from, std::size_t to)
+{
+    ASSERT_LE(to, speeds.size());
+    const auto [low, high] = std::minmax_element(
+        speeds.begin() + static_cast<long>(from), speeds.begin() + static_cast<long>(to));
+    EXPECT_GT(*low, 8.5);
+    EXPECT_LT(*high, 11.5);
 }
 
 TEST(System, AppDrivesTheWheelThroughTheMotorModel)
@@ -96,6 +139,92 @@ TEST(System, WorldResetRebootsTheMcu)
     // Uygulama açılıştan başlar: tekerlek yeniden hızlanır, sonra yine durur
     EXPECT_GT(*std::max_element(speeds.begin() + 1000, speeds.end()), 15.0);
     EXPECT_NEAR(speeds.back(), 0.0, 0.1);
+}
+
+TEST(System, ReportsAPinThatIsNotWired)
+{
+    testing::internal::CaptureStderr();
+    EXPECT_EQ(run(world("axle", 10000, 5), 100), std::vector<double>(100, 0.0));
+    const std::string output = testing::internal::GetCapturedStderr();
+    EXPECT_NE(output.find("PWM kanalı"), std::string::npos) << output;
+}
+
+TEST(System, UserSensorAndLimitSwitchReachTheApp)
+{
+    // 20 rad'ı geçince anahtar basılır; tekerlek oraya yaklaşık 2 saniyede varır
+    const auto sdf = world("axle", 10000, 0, TEST_SENSOR_APP, "{pin: 1, joint: axle, above: 20.0}");
+    const auto speeds = run(sdf, 3000, 1);
+    expect_regulated(speeds, 300, 1900);
+    EXPECT_NEAR(speeds[2999], 0.0, 0.1);
+    // Dünya sıfırlanınca sensörler de baştan bağlanır
+    ASSERT_GT(speeds.size(), 5900u);
+    expect_regulated(speeds, speeds.size() - 2700, speeds.size() - 1100);
+    EXPECT_NEAR(speeds.back(), 0.0, 0.1);
+    EXPECT_EQ(speeds, run(sdf, 3000, 1));
+}
+
+TEST(System, TopicDrivesAnInputPin)
+{
+    Bench bench(world("axle", 10000, 0, TEST_SENSOR_APP, "{pin: 1, topic: /test/stop}"));
+    gz::transport::Node node;
+    auto publisher = node.Advertise<gz::msgs::Boolean>("/test/stop");
+    bench.run(500);
+    expect_regulated(bench.speeds, 300, 500);
+    gz::msgs::Boolean stop;
+    stop.set_data(true);
+    // İleti başka iş parçacığından gelir; ulaşana dek (en çok 5 s) sürdür
+    for (int i = 0; i < 100 && bench.speeds.back() > 0.1; ++i) {
+        publisher.Publish(stop);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        bench.run(100);
+    }
+    EXPECT_NEAR(bench.speeds.back(), 0.0, 0.1);
+}
+
+TEST(System, MissingSensorLinkIsReported)
+{
+    testing::internal::CaptureStderr();
+    EXPECT_EQ(run(world("axle", 10000, 0, TEST_SENSOR_APP, "", "rotor"), 100),
+              std::vector<double>(100, 0.0));
+    const std::string output = testing::internal::GetCapturedStderr();
+    EXPECT_NE(output.find("'wheel' gövdesi yok"), std::string::npos) << output;
+}
+
+TEST(Imu, MeasuresGravityInTheBodyFrame)
+{
+    // Biri x ekseninde 90° yatırılıp sabitlenmiş, öbürü düşen iki cisim
+    const auto body = [](const std::string& name, const std::string& pose,
+                         const std::string& extra) {
+        return "<model name=\"" + name + "\"><pose>" + pose + "</pose><link name=\"" + name +
+               "\"/>" + extra + "</model>";
+    };
+    gz::sim::ServerConfig config;
+    config.SetSdfString(
+        R"(<?xml version="1.0"?><sdf version="1.10"><world name="test">
+  <physics name="1ms" type="ode"><max_step_size>0.001</max_step_size></physics>
+  <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>)" +
+        body("tilted", "0 0 0 1.5707963 0 0",
+             "<joint name=\"fix\" type=\"fixed\">"
+             "<parent>world</parent><child>tilted</child></joint>") +
+        body("falling", "5 0 100 0 0 0", "") + "</world></sdf>");
+    halzebo::GazeboImu tilted("tilted");
+    halzebo::GazeboImu falling("falling");
+    gz::sim::TestFixture fixture(config);
+    fixture
+        .OnPreUpdate([&](const gz::sim::UpdateInfo&, gz::sim::EntityComponentManager& ecm) {
+            const auto model = [&](const char* name) {
+                return gz::sim::Model(ecm.EntityByComponents(
+                    gz::sim::components::Name(name), gz::sim::components::Model()));
+            };
+            tilted.update(ecm, model("tilted"));
+            falling.update(ecm, model("falling"));
+        })
+        .Finalize();
+    fixture.Server()->Run(true, 100, false);
+    EXPECT_NEAR(tilted.read().acceleration.x, 0.0, 0.01);
+    EXPECT_NEAR(tilted.read().acceleration.y, 9.8, 0.01);
+    EXPECT_NEAR(tilted.read().acceleration.z, 0.0, 0.01);
+    EXPECT_NEAR(falling.read().acceleration.z, 0.0, 0.01);
 }
 
 TEST(System, BadConfigurationLeavesTheModelAloneAndSaysWhy)

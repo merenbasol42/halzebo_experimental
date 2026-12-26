@@ -10,6 +10,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include <gtest/gtest.h>
 
@@ -17,8 +18,13 @@
 #include "Config.hh"
 #include "Motor.hh"
 #include "SerialPort.hh"
+#include "halzebo/hal.hpp"
 
 namespace {
+
+// HAL arayüzü karta yük bindirmez: sanal işlev tablosu ve üye değişken yok
+struct EmptyBoard : halzebo::Hal<EmptyBoard> {};
+static_assert(!std::is_polymorphic_v<EmptyBoard> && std::is_empty_v<EmptyBoard>);
 
 const halzebo::MotorSpec kMotor{10.0, 20.0, 6.0};
 
@@ -68,6 +74,15 @@ TEST(Motor, ZeroOrInvalidDutyBrakes)
         halzebo::motor_torque(kMotor, std::numeric_limits<double>::quiet_NaN(), 0.0), 0.0);
 }
 
+TEST(PwmDirDriver, DirectionPinSetsTheSign)
+{
+    EXPECT_DOUBLE_EQ(halzebo::pwm_dir_duty(0.4, true), 0.4);
+    EXPECT_DOUBLE_EQ(halzebo::pwm_dir_duty(0.4, false), -0.4);
+    // Eksi PWM yoktur: yönü yalnızca pin belirler
+    EXPECT_DOUBLE_EQ(halzebo::pwm_dir_duty(-0.4, true), 0.0);
+    EXPECT_DOUBLE_EQ(halzebo::pwm_dir_duty(3.0, false), -1.0);
+}
+
 TEST(Encoder, CountsWholeTicksAndWraps)
 {
     EXPECT_EQ(halzebo::encoder_ticks(2.0 * M_PI, 1000.0), 1000);
@@ -85,13 +100,55 @@ TEST(Config, ErrorsNameTheProblemAndLine)
     EXPECT_TRUE(contains(config_error("app: x.so\n"), "'period_us' eksik"));
     EXPECT_TRUE(contains(config_error(head + "motor: []\n"), "satır 3: bilinmeyen alan 'motor'"));
     EXPECT_TRUE(contains(
-        config_error(head + "motors:\n  - {joint: a, stall_torque: -1, no_load_speed: 1, max_torque: 1}\n"),
+        config_error(head + "motors:\n  - {joint: a, driver: {type: pwm_dir, pwm: 0, dir: 0}, "
+                            "stall_torque: -1, no_load_speed: 1, max_torque: 1}\n"),
         "satır 4: 'stall_torque' sıfırdan büyük olmalı"));
     EXPECT_TRUE(contains(
         config_error(head + "encoders:\n  - {joint: a, ticks_per_rev: çok}\n"),
         "'ticks_per_rev' okunamadı"));
     EXPECT_NE(config_error(""), "");
     EXPECT_TRUE(contains(error_of([] { halzebo::load_config("/yok.yaml"); }), "açılamadı"));
+}
+
+TEST(Config, ChecksTheMotorDriver)
+{
+    const auto motor = [](const std::string& driver) {
+        return "  - {joint: a, " + driver + "stall_torque: 1, no_load_speed: 1, max_torque: 1}\n";
+    };
+    const std::string head = "app: x.so\nperiod_us: 1000\nmotors:\n";
+    const std::string first = head + motor("driver: {type: pwm_dir, pwm: 0, dir: 0}, ");
+    EXPECT_EQ(config_error(first + motor("driver: {type: pwm_dir, pwm: 1, dir: 1}, ")), "");
+    EXPECT_TRUE(contains(config_error(head + motor("")), "satır 4: 'driver' eksik"));
+    EXPECT_TRUE(contains(config_error(head + motor("driver: {type: can}, ")),
+                         "bilinmeyen sürücü 'can'"));
+    EXPECT_TRUE(contains(config_error(head + motor("driver: {type: pwm_dir, pwm: 256, dir: 0}, ")),
+                         "'pwm' 0 ile 255 arasında olmalı"));
+    EXPECT_TRUE(contains(config_error(first + motor("driver: {type: pwm_dir, pwm: 0, dir: 1}, ")),
+                         "satır 5: 'pwm: 0' zaten kullanılıyor"));
+    EXPECT_TRUE(contains(config_error(first + motor("driver: {type: pwm_dir, pwm: 1, dir: 0}, ")),
+                         "satır 5: 'dir: 0' zaten kullanılıyor"));
+}
+
+TEST(Config, ChecksTheInputs)
+{
+    const std::string head = "app: x.so\nperiod_us: 1000\ninputs:\n";
+    EXPECT_EQ(config_error(head + "  - {pin: 4, joint: lift, above: 0.3}\n"
+                                  "  - {pin: 5, joint: lift, below: -0.1}\n"
+                                  "  - {pin: 6, topic: /stop}\n"), "");
+    EXPECT_TRUE(contains(config_error(head + "  - {pin: 4, joint: lift}\n"), "tam olarak biri"));
+    EXPECT_TRUE(contains(config_error(head + "  - {pin: 4, joint: lift, above: 1, below: 2}\n"),
+                         "tam olarak biri"));
+    EXPECT_TRUE(contains(config_error(head + "  - {pin: 4, topic: /stop, above: 1}\n"),
+                         "'topic' varken"));
+    EXPECT_TRUE(contains(config_error(head + "  - {pin: 4, joint: lift, above: .nan}\n"),
+                         "sonlu bir sayı"));
+    // Giriş pini, motorun yön piniyle de çakışamaz
+    EXPECT_TRUE(contains(
+        config_error("app: x.so\nperiod_us: 1000\nmotors:\n"
+                     "  - {joint: a, driver: {type: pwm_dir, pwm: 0, dir: 4}, "
+                     "stall_torque: 1, no_load_speed: 1, max_torque: 1}\n"
+                     "inputs: [{pin: 4, topic: /stop}]\n"),
+        "'pin: 4' zaten kullanılıyor"));
 }
 
 TEST(SerialPort, CarriesRawBytesBothWays)

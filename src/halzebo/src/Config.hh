@@ -1,5 +1,6 @@
 /// @file Config.hh
-/// @brief halzebo.yaml: hangi uygulama, hangi eklemde hangi motor ve enkoder.
+/// @brief halzebo.yaml: hangi uygulama, hangi eklemde hangi motor ve enkoder,
+///        motor sürücüsü ve anahtarlar MCU'nun hangi pinlerinde.
 
 #pragma once
 
@@ -13,6 +14,7 @@ namespace halzebo {
 
 struct MotorConfig {
     std::string joint;
+    PwmDirPins driver;
     MotorSpec spec;
 };
 
@@ -21,11 +23,21 @@ struct EncoderConfig {
     double ticks_per_rev;
 };
 
+/// Giriş pininin seviyesini simülasyonda belirleyen: bir eklemin konumu ya da bir Gazebo konusu
+struct InputConfig {
+    std::uint8_t pin;
+    std::string topic;       ///< gz.msgs.Boolean; boşsa ekleme bakılır
+    std::string joint;
+    double threshold = 0.0;  ///< rad ya da m
+    bool above = true;       ///< Pin, konum eşiğin üstündeyken mi (yoksa altındayken mi) yüksek
+};
+
 struct Config {
     std::string app;          ///< Uygulamanın dosya adı (LD_LIBRARY_PATH'te aranır) ya da yolu
-    std::int64_t period_us;   ///< app_step aralığı
+    std::int64_t period_us;   ///< Uygulamanın step() aralığı
     std::vector<MotorConfig> motors;
     std::vector<EncoderConfig> encoders;
+    std::vector<InputConfig> inputs;
 };
 
 /// Eksik, fazla ya da geçersiz bir alanda, dosyayı ve satırı söyleyen std::runtime_error atar.

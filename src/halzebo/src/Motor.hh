@@ -1,5 +1,5 @@
 /// @file Motor.hh
-/// @brief Motor ve enkoder modeli. Gazebo'dan bağımsızdır, testler de kullanır.
+/// @brief Motor sürücüsü, motor ve enkoder modeli. Gazebo'dan bağımsızdır, testler de kullanır.
 
 #pragma once
 
@@ -8,6 +8,20 @@
 #include <cstdint>
 
 namespace halzebo {
+
+/// PWM+DIR sürücünün MCU'ya bağlı olduğu yerler
+struct PwmDirPins {
+    std::uint8_t pwm;  ///< PWM kanalı
+    std::uint8_t dir;  ///< Yön pini: yüksekken eklem artı yönde döner
+};
+
+/// PWM+DIR sürücünün motora verdiği gerilimin pil gerilimine oranı (-1..1). PWM düşükken
+/// sürücü motor uçlarını kısa devre eder; oran 0 iken motor bu yüzden frenler.
+inline double pwm_dir_duty(double pwm, bool dir)
+{
+    pwm = std::clamp(pwm, 0.0, 1.0);
+    return dir ? pwm : -pwm;
+}
 
 /// Redüktör çıkışındaki (tekerlekteki) değerler
 struct MotorSpec {

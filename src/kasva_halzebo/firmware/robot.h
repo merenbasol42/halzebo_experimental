@@ -1,15 +1,21 @@
 /// @file robot.h
 /// @brief Kasva'nın MCU'daki sabitleri. Birimler: metre, saniye, radyan.
 ///
-/// Ölçüler kasva_description'daki URDF ile, motor ve enkoder değerleri config/halzebo.yaml
-/// ile aynı olmalıdır. Ayrışırlarsa test_kasva.py odometri hatasıyla kalır.
+/// Ölçüler kasva_description'daki URDF ile; kablolama, motor ve enkoder değerleri
+/// config/halzebo.yaml ile aynı olmalıdır. Ayrışırlarsa test_kasva.py başarısız olur.
 
 #ifndef KASVA_ROBOT_H
 #define KASVA_ROBOT_H
 
-// Kablolama
+// Tekerlekler; enkoder numaraları da bunlardır
 #define LEFT 0
 #define RIGHT 1
+
+// Motor sürücülerinin bağlı olduğu PWM kanalları ve yön pinleri
+#define LEFT_PWM_CHANNEL 0
+#define LEFT_DIR_PIN 0
+#define RIGHT_PWM_CHANNEL 1
+#define RIGHT_DIR_PIN 1
 
 // Ölçüler
 #define WHEEL_RADIUS 0.08f

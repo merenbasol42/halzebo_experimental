@@ -14,13 +14,11 @@ find_package(rclcpp REQUIRED)
 find_package(tf2_ros REQUIRED)
 
 # MCU kodu ayrıca, gömülü projelerde alışılmış daha sıkı uyarılarla derlenir
-set(firmware_sources firmware/app.c firmware/protocol.c)
-set_source_files_properties(${firmware_sources} PROPERTIES
+set_source_files_properties(firmware/gazebo_main.cpp firmware/protocol.c PROPERTIES
   COMPILE_OPTIONS "-Wconversion;-Wdouble-promotion;-Wshadow")
 
 # Aynı MCU kodu burada Gazebo için, test/CMakeLists.txt içinde sahte HAL ile derlenir
-halzebo_add_app(kasva_mcu ${firmware_sources})
-target_link_libraries(kasva_mcu PRIVATE m)
+halzebo_add_app(kasva_mcu firmware/gazebo_main.cpp firmware/protocol.c)
 
 add_executable(edge_bridge src/edge_bridge.cpp firmware/protocol.c)
 target_include_directories(edge_bridge PRIVATE firmware)

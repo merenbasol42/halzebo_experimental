@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "halzebo/host.h"
@@ -19,6 +20,7 @@ public:
 
     void init() const { app_.init(); }
     void step() const { app_.step(); }
+    void update(void* ecm, std::uint64_t model) const { app_.update(ecm, model); }
 
 private:
     void* handle_;

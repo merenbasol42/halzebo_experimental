@@ -18,6 +18,7 @@ add_library(hal INTERFACE)
 target_include_directories(hal INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
+target_compile_features(hal INTERFACE cxx_std_17)
 add_library(halzebo::hal ALIAS hal)
 include(cmake/halzebo_add_app.cmake)
 
@@ -37,7 +38,6 @@ target_link_libraries(halzebo-system PRIVATE
 install(TARGETS halzebo-system LIBRARY DESTINATION lib)
 install(TARGETS hal EXPORT halzebo)
 install(DIRECTORY include/ DESTINATION include)
-install(FILES cmake/halzebo_host.c DESTINATION share/${PROJECT_NAME}/cmake)
 
 # `source install/setup.bash` sonrası Gazebo eklentiyi kendiliğinden bulsun.
 ament_environment_hooks("${CMAKE_CURRENT_SOURCE_DIR}/hooks/halzebo.dsv.in")
@@ -47,4 +47,6 @@ if(BUILD_TESTING)
 endif()
 
 ament_export_targets(halzebo NAMESPACE halzebo::)
+# halzebo_add_app ile derlenen uygulamalar Gazebo'ya da bağlanır
+ament_export_dependencies(gz_sim_vendor gz-sim8)
 ament_package(CONFIG_EXTRAS cmake/halzebo_add_app.cmake)

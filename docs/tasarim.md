@@ -6,7 +6,7 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 ```
  ROS 2                 seri port              Gazebo süreci
 ┌─────────────┐   ┌──────────────────┐   ┌─────────────────────────────────────┐
-│ edge_bridge │◄─►│ /tmp/kasva-mcu-* │◄─►│ halzebo-system ──hal.h── app.c       │
+│ edge_bridge │◄─►│ /tmp/kasva-mcu-* │◄─►│ halzebo-system ──hal.hpp── app.hpp   │
 │ cmd_vel,odom│   │ (sanal terminal) │   │   │ motor modeli, enkoder  (MCU kodu)│
 └─────────────┘   └──────────────────┘   │   └─► eklemler                       │
                                          └─────────────────────────────────────┘
@@ -14,10 +14,17 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 
 | Karar | Neden | Değiştirilirse |
 |---|---|---|
-| **HAL, beş işlevlik sade C başlığıdır** (`hal.h`): motor, enkoder, saat, seri okuma, seri yazma. | Her MCU araç zinciri derleyebilir. Yalnızca sürüşün gerektirdiği var; lift ve IMU gelince büyüyecek. | Bütün uygulamalar |
-| **Uygulama `app_init` ve `app_step` sunar, `main` yazmaz.** | Gazebo adımı bekletilemez. Sabit aralıkla çağrılan bir işlev hem zamanlayıcı kesmesine hem fizik adımına oturur. Bedeli: içinde `while(1)` ya da `delay()` olan kod olduğu gibi çalışmaz. | Uygulama ve eklenti; bloklayan kod için ayrı iş parçacığı gerekir |
-| **Uygulama ayrı bir `.so`'dur, eklenti onu `dlopen` ile yükler.** | Eklenti robotu bilmeden derlenir. MCU kodu değişince Gazebo eklentisi derlenmez. gdb, Gazebo sürecinde doğrudan `app.c`'de durur. Bedeli: MCU kodu çökerse Gazebo da çöker, ve aynı uygulama iki robotta birden çalışamaz (genel değişkenler paylaşılırdı; eklenti bunu hatayla reddeder). | `App.cc` |
-| **HAL'in simülasyon karşılığı uygulamanın içine derlenir** (`halzebo_add_app`). | HAL'de olmayan bir işlev çağrılırsa hata çalışırken değil derlerken çıkar. | `cmake/` |
+| **HAL, C++17 ile yazılmış yedi işlevlik bir CRTP arayüzüdür** (`hal.hpp`): PWM yazma, pin yazma ve okuma, enkoder, saat, seri okuma, seri yazma. Kartın ortak donanımı `EspHal : Hal<EspHal>` gibi kendi adıyla türer. | Kart derlerken bellidir: sanal işlev, heap, RTTI ve istisna yoktur, çağrılar satır içine açılabilir. Bedeli: uygulama kodu başlık dosyasında durur ve C ile yazılmış projeler arayüzü doğrudan kullanamaz. | Bütün uygulamalar |
+| **Uygulama bir kart (`Board`) alır: aygıtları toplayan sade bir yapı.** Kullanıcının kendi sensörü `Hal`'e değil karta eklenir. | Yeni sensör için Halzebo'yu değiştirmek gerekmez. Kullanıcı CRTP yazmaz: şablon aynı statik bağlamayı sağlar, bir ortamda eksik işlev orada derleme hatasıdır. Bedeli: birim uyuşmazlığını derleyici yakalamaz, bu yüzden ölçümler `ImuSample` gibi birimleri yazılı ortak yapılarla taşınır. | Bütün uygulamalar |
+| **Simüle sensör, `update()` içinde Gazebo'nun bileşenlerini (ECM) doğrudan okur**, konu dinlemez. | Fizik ile aynı iş parçacığında, her `step`'ten hemen önce çalışır: sonuç yinelenebilir. Bedeli: kullanıcı biraz Gazebo API'si bilmelidir; kamera ve lidar gibi yalnızca konudan gelen veriler bu yola uymaz. | `gazebo_hal.hpp`, `System.cc` |
+| **Giriş pinleri YAML'da bir eklem eşiğine ya da `gz.msgs.Boolean` konusuna bağlanır.** | Sınır anahtarı ve buton için C++ yazmak gerekmez. Konudan gelen girişin hangi adımda ulaşacağı kesin değildir, eklem eşiğininki kesindir. | `Config.cc`, `System.cc` |
+| **HAL motoru bilmez, PWM kanalını ve pini bilir.** Motor sürücüsünü uygulama kullanır (`motor.hpp`), eklenti taklit eder. | Gerçek MCU'da da "motor" yoktur. Yön pini ve kablolama hataları simülasyonda görülür. Bedeli: her sürücü tipi eklentide ayrıca modellenir. | `hal.hpp`, `Motor.hh`, `Config.cc` |
+| **Sürücü tipi şimdilik yalnızca PWM+DIR'dir** (`pwm_dir`): yön pini yüksekken ileri, PWM 0 iken fren. | Kasva'nın sürücüsü belli değil, en yaygın tiplerden biri varsayıldı. UART ya da CAN'li bir sürücü çıkarsa bu katman Kasva'da kullanılmaz. | `Motor.hh`, `Config.cc`, `motor.hpp` |
+| **Kanal ve pin numaraları mantıksaldır**, `PA8` gibi gerçek adlar yalnızca kartın HAL'inde durur. | Uygulama tek bir karta bağlanmaz. | `robot.h`, `halzebo.yaml` |
+| **PWM yalnızca doluluk oranıdır, enkoder hazır sayaçtır**; dalga ve A/B kenarları üretilmez. | Fizik adımı (1 ms) ikisini de göremez. Gerçek kartta da ikisini zamanlayıcı donanımı yapar. | `hal.hpp` |
+| **Uygulama `init` ve `step` sunar, `main` yazmaz.** | Gazebo adımı bekletilemez. Sabit aralıkla çağrılan bir işlev hem zamanlayıcı kesmesine hem fizik adımına oturur. Bedeli: içinde `while(1)` ya da `delay()` olan kod olduğu gibi çalışmaz. | Uygulama ve eklenti; bloklayan kod için ayrı iş parçacığı gerekir |
+| **Uygulama ayrı bir `.so`'dur, eklenti onu `dlopen` ile yükler.** | Eklenti robotu bilmeden derlenir. MCU kodu değişince Gazebo eklentisi derlenmez. gdb, Gazebo sürecinde doğrudan `app.hpp`'de durur. Bedeli: MCU kodu çökerse Gazebo da çöker, ve aynı uygulama iki robotta birden çalışamaz (uygulama nesnesi `.so` içinde tektir; eklenti bunu hatayla reddeder). | `App.cc` |
+| **Kartı giriş dosyası seçer**: Gazebo için `gazebo_main.cpp` içindeki `HALZEBO_APP(kasva::App, halzebo::GazeboBoard)`, gerçek kart için onun kendi giriş dosyası. | Uygulama kodunda `#ifdef` ya da değiştirilecek satır kalmaz; karta geçerken geri çevirmeyi unutmak olanaksızdır. | `gazebo_hal.hpp`, giriş dosyaları |
 | **Uygulama fizik ile aynı iş parçacığında, simülasyon saatiyle çalışır.** | Sonuç bilgisayarın hızına bağlı kalmaz; duraklatınca MCU da durur. `period_us` fizik adımının tam katı değilse eklenti çalışmayı reddeder, yoksa aralıklar düzensiz olurdu. | `System.cc` |
 | **Edge bağlantısı sanal seri porttur** (pseudo-terminal), Gazebo ya da ROS konusu değil. | Edge kodu da değişmeden gerçek robota geçer: yalnızca `port` parametresi `/dev/ttyACM0` olur. Çerçeveleme ve bozuk bayt hataları simülasyonda da görülür. Hat hızı ve gecikme henüz taklit edilmiyor. | `SerialPort.cc`, `edge_bridge.cpp` |
 | **Motor, doğrusal hız-tork eğrisi ve tork sınırıdır.** | Üç sayı motor veri sayfasında bulunur ve en önemli iki sınırı verir: hızlandıkça düşen tork ve sürücünün akım sınırı. Sürtünme, ölü bölge, pil gerilimi düşüşü yok. | `Motor.hh` |
@@ -32,7 +39,7 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 | **DiffDrive, `kasva_urdf.py` içinde URDF'ten çıkarılır.** Eklenti beklenen sayıda değilse açılış hatayla durur. | `kasva_ws`'ye dokunmadan çözer. Bedeli: `gazebo.launch.py`, Kasva'nınkindeki düğümleri yineler ve `kasva_bringup` (Nav2, görevler) Halzebo ile açılamaz. Öbür yol, Kasva'nın URDF'ine ve launch dosyasına sürüş eklentisini seçen bir argüman eklemektir. |
 | **Protokol tek dosyadır** (`firmware/protocol.h`), MCU ve `edge_bridge` aynısını derler. | İki tarafın ayrışması olanaksız olur. |
 | **MCU kodu 0.6 saniye komut almazsa durur.** | Bağlantı koparsa robot gitmeyi sürdürmemeli. DiffDrive'da bu yoktur, son komutla sonsuza dek gider. |
-| **Motor ve enkoder değerleri varsayımdır.** | Kasva'nın gerçek motoru bu projede bilinmiyor. |
+| **Motor, sürücü ve enkoder değerleri varsayımdır.** | Kasva'nın gerçek motoru ve sürücüsü bu projede bilinmiyor. |
 
 ## Tekrarlanabilirlik
 
@@ -45,7 +52,7 @@ hangi adımda ulaştığı ROS'un ve işletim sisteminin zamanlamasına bağlıd
 
 1. Gerçek motor, sürücü ve enkoder değerlerini `halzebo.yaml` ve `robot.h` içine yazmak.
 2. Yük altında denemek: ileri besleme yüksüz robota göredir, raf taşırken ölçülmedi.
-3. `hal.h`'yi gerçek bir kartta karşılamak: "aynı kod, iki ortam"ın asıl kanıtı.
-4. Lift'i ve sınır anahtarlarını HAL'e eklemek, ardından IMU.
+3. HAL'i gerçek bir kartta karşılamak (örneğin `EspBoard`): "aynı kod, iki ortam"ın asıl kanıtı.
+4. Kasva'nın lift'ini ve sınır anahtarlarını uygulamaya eklemek.
 5. Seri hattın hızını, gecikmesini ve bayt kaybını taklit etmek; MCU saatini ROS saatiyle eşlemek
    (`odom` şimdi iletinin geldiği anın damgasını taşıyor).

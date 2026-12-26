@@ -9,7 +9,7 @@ Repo kökü doğrudan bir colcon çalışma alanıdır (ROS 2 Jazzy, Gazebo Harm
 
 | Paket | Görevi |
 |---|---|
-| `src/halzebo` | HAL başlığı (`hal.h`) ve MCU kodunu çalıştıran Gazebo eklentisi. Robottan habersizdir. |
+| `src/halzebo` | HAL arayüzü (`hal.hpp`) ve MCU kodunu çalıştıran Gazebo eklentisi. Robottan habersizdir. |
 | `src/kasva_halzebo` | Kasva'nın MCU kodu (`firmware/`), motor ve enkoder yapılandırması (`config/`), ROS köprüsü ve launch dosyası |
 
 `kasva_halzebo`, `halzebo`'yu kullanabilir, tersi olmaz. Halzebo olgunlaştığında kendi reposuna böyle taşınabilecek.
@@ -58,13 +58,78 @@ Gazebo'da, Kasva'nın üstünde. İkisi de pencere ve donanım istemez.
 
 ### MCU kodunu değiştirmek
 
-`src/kasva_halzebo/firmware/app.c` uygulamanın kendisidir, donanıma yalnızca
-[`hal.h`](src/halzebo/include/halzebo/hal.h) ile erişir. Değiştirip yeniden derleyin, simülasyonu
-yeniden başlatın. Motorların, enkoderlerin hangi eklemde olduğu ve sınırları
-`src/kasva_halzebo/config/halzebo.yaml` içindedir.
+`src/kasva_halzebo/firmware/app.hpp` uygulamanın kendisidir, donanıma yalnızca
+[`hal.hpp`](src/halzebo/include/halzebo/hal.hpp) ile erişir. Değiştirip yeniden derleyin, simülasyonu
+yeniden başlatın. Motorların ve enkoderlerin hangi eklemde olduğu, motor
+sürücülerinin pinleri ve motor sınırları `src/kasva_halzebo/config/halzebo.yaml` içindedir.
 
 Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için simülasyonu `headless:=true` ile
-açın, `sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break app_step` ve `continue` yazın.
+açın, `sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break kasva::App::step` ve `continue` yazın.
+
+### Aynı kodu gerçek karta taşımak
+
+Uygulama `App<Board>` şablonudur. `Board`, aygıtları toplayan sade bir yapıdır; ortak donanım
+(PWM, pin, enkoder, saat, seri port) sanal işlevi olmayan bir CRTP arayüzünden, `Hal`'den
+türer (C++17). Uygulama kodu iki ortamda da aynıdır:
+
+```cpp
+class EspHal : public halzebo::Hal<EspHal> {
+public:
+    void pwm_write_impl(std::uint8_t channel, float duty) { /* ledc_set_duty ... */ }
+    std::uint32_t time_us_impl() { /* esp_timer_get_time ... */ }
+    // ...
+};
+
+struct EspBoard { EspHal hal; };
+```
+
+Hangi kartın kullanılacağını yalnızca giriş dosyası söyler:
+
+```cpp
+HALZEBO_APP(kasva::App, halzebo::GazeboBoard)         // Gazebo: firmware/gazebo_main.cpp
+
+static EspBoard board; static kasva::App app{board};  // ESP32: açılışta app.init(), her 10 ms'de app.step()
+```
+
+ESP32 örneği arayüzü gösteren bir taslaktır; depoda çalışan bir `EspHal` henüz yok.
+
+### Kendi sensörünüzü eklemek
+
+Halzebo'yu değiştirmeniz gerekmez. Sensörün simülasyonda ne kadar ayrıntı istediğine göre üç yol var.
+
+**1. Sınır anahtarı, buton:** `halzebo.yaml`'a yazılır, uygulama `board_.hal.gpio_read(4)` ile okur.
+
+```yaml
+inputs:
+  - {pin: 4, joint: lift_joint, above: 0.30}   # konum 0.30'u geçince yüksek (tersi: below)
+  - {pin: 5, topic: /kasva/estop}              # gz topic -t /kasva/estop -m gz.msgs.Boolean -p 'data: true'
+```
+
+**2. Ölçen sensör (IMU, mesafe...):** Gazebo'dan okuyan bir sınıf yazıp karta eklenir. IMU hazırdır,
+[`gazebo_imu.hpp`](src/halzebo/include/halzebo/gazebo_imu.hpp) kendi sınıfınız için de örnektir:
+
+```cpp
+struct MyGazeboBoard : halzebo::GazeboBoard {
+    using GazeboBoard::GazeboBoard;
+    halzebo::GazeboImu imu{"imu_link"};
+
+    // Her step()'ten hemen önce çağrılır
+    void update(gz::sim::EntityComponentManager& ecm, const gz::sim::Model& model)
+    {
+        imu.update(ecm, model);
+    }
+};
+HALZEBO_APP(MyApp, MyGazeboBoard)
+
+struct MyEspBoard { EspHal hal; Mpu6050 imu; };   // gerçek kartta: read() aynı ImuSample'ı döndürür
+```
+
+Uygulama ikisinde de `board_.imu.read()` yazar. İşlev bir kartta eksikse o kart derlenmez; birimleri
+ise derleyici denetleyemez, `ImuSample` gibi ortak bir yapıda belirtin.
+
+**3. Simülasyonu önemsiz olan (sıcaklık...):** `struct FakeThermometer { float read() { return 25.0f; } };`
+
+### Kendi robotunuz
 
 Kendi robotunuz için `kasva_halzebo` örnek alınabilir: uygulama CMake'te `halzebo_add_app` ile
 derlenir, eklenti robotun modeline `<plugin filename="halzebo-system" name="halzebo::System">`
@@ -78,8 +143,8 @@ Halzebo, mikrodenetleyici (MCU) yazılımını Gazebo simülasyonuna bağlamayı
 
 > **Durum:** Erken deneme. Aşağıda anlatılanlar hedeflerdir; bugün yalnızca ilk dilimi çalışıyor.
 >
-> - **Çalışıyor:** MCU kodu Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder okuyor, seri port üzerinden ROS 2 ile haberleşiyor; aynı kod Gazebo'suz da test ediliyor.
-> - **Henüz yok:** gerçek MCU'da çalışan HAL, IMU ve lift gibi başka donanımlar, aynı uygulamayı birden çok robotta çalıştırma, bloklayan (`while(1)`, `delay`) MCU kodu.
+> - **Çalışıyor:** MCU kodu Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder, IMU ve anahtar okuyor, seri port üzerinden ROS 2 ile haberleşiyor; aynı kod Gazebo'suz da test ediliyor.
+> - **Henüz yok:** gerçek MCU'da çalışan HAL, CAN, I2C ve analog giriş, Kasva'nın lift'i, aynı uygulamayı birden çok robotta çalıştırma, bloklayan (`while(1)`, `delay`) MCU kodu.
 
 ## Neden?
 

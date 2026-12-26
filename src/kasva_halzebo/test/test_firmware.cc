@@ -1,4 +1,4 @@
-/// Kasva'nın MCU kodu, Gazebo olmadan. hal.h'yi buradaki basit bir robot karşılar:
+/// Kasva'nın MCU kodu, Gazebo olmadan. HAL'i buradaki basit bir robot karşılar:
 /// "aynı kod, iki ortam"ın ikincisi.
 
 #include <algorithm>
@@ -11,20 +11,22 @@
 
 #include <gtest/gtest.h>
 
-#include "halzebo/hal.h"
+#include "app.hpp"
+#include "halzebo/hal.hpp"
 #include "protocol.h"
 #include "robot.h"
 
 namespace {
 
-/// Kaymayan iki teker, doğrusal hız-tork eğrili iki motor.
-struct FakeRobot {
+/// Kaymayan iki teker, PWM+DIR sürücülü ve doğrusal hız-tork eğrili iki motor.
+struct FakeRobot : halzebo::Hal<FakeRobot> {
     static constexpr double kStallTorque = 12.0;
     static constexpr double kInertia = 0.125;  // robotun bir tekerleğe düşen payı
 
-    std::uint32_t time_us = 0;
+    std::uint32_t time_us_now = 0;
     std::int32_t first_ticks = 0;
-    double duty[2] = {};
+    double pwm[2] = {};
+    bool gpio[2] = {};
     double speed[2] = {};
     double angle[2] = {};
     double x = 0.0, y = 0.0, yaw = 0.0;
@@ -33,6 +35,9 @@ struct FakeRobot {
 
     void simulate(double dt)
     {
+        const double duty[2] = {
+            gpio[LEFT_DIR_PIN] ? pwm[LEFT_PWM_CHANNEL] : -pwm[LEFT_PWM_CHANNEL],
+            gpio[RIGHT_DIR_PIN] ? pwm[RIGHT_PWM_CHANNEL] : -pwm[RIGHT_PWM_CHANNEL]};
         for (int i = 0; i < 2; ++i) {
             speed[i] += kStallTorque * (duty[i] - speed[i] / NO_LOAD_SPEED) / kInertia * dt;
             angle[i] += speed[i] * dt;
@@ -46,19 +51,53 @@ struct FakeRobot {
     {
         return WHEEL_RADIUS * (speed[RIGHT] - speed[LEFT]) / WHEEL_SEPARATION;
     }
+
+    void pwm_write_impl(std::uint8_t channel, float duty)
+    {
+        ASSERT_LT(channel, 2);
+        ASSERT_GE(duty, 0.0f);
+        ASSERT_LE(duty, 1.0f);
+        pwm[channel] = duty;
+    }
+    void gpio_write_impl(std::uint8_t pin, bool level)
+    {
+        ASSERT_LT(pin, 2);
+        gpio[pin] = level;
+    }
+    std::int32_t encoder_ticks_impl(std::uint8_t encoder)
+    {
+        const auto ticks = static_cast<std::int64_t>(
+            std::floor(angle[encoder] / (2.0 * M_PI) * TICKS_PER_REV));
+        return static_cast<std::int32_t>(static_cast<std::uint32_t>(first_ticks + ticks));
+    }
+    std::uint32_t time_us_impl() { return time_us_now; }
+    std::size_t serial_read_impl(std::uint8_t* data, std::size_t size)
+    {
+        const auto count = std::min(size, to_mcu.size());
+        std::copy_n(to_mcu.begin(), count, data);
+        to_mcu.erase(to_mcu.begin(), to_mcu.begin() + static_cast<long>(count));
+        return count;
+    }
+    std::size_t serial_write_impl(const std::uint8_t* data, std::size_t size)
+    {
+        from_mcu.insert(from_mcu.end(), data, data + size);
+        return size;
+    }
 };
 
-FakeRobot robot;
+struct TestBoard {
+    FakeRobot hal;
+};
 
 class Firmware : public testing::Test {
 protected:
-    void SetUp() override
-    {
-        robot = FakeRobot();
-        app_init();
-    }
+    TestBoard board;
+    FakeRobot& robot = board.hal;
+    kasva::App<TestBoard> app{board};
 
-    static void send(float linear, float angular)
+    void SetUp() override { app.init(); }
+
+    void send(float linear, float angular)
     {
         const velocity_message_t message{linear, angular};
         std::uint8_t frame[FRAME_MAX_SIZE];
@@ -67,19 +106,19 @@ protected:
     }
 
     /// MCU'yu 100 Hz'de çalıştırır.
-    static void run(double seconds)
+    void run(double seconds)
     {
         for (int i = 0; i < std::lround(seconds * 100.0); ++i) {
             for (int j = 0; j < 10; ++j) {
                 robot.simulate(0.001);
             }
-            robot.time_us += 10000u;
-            app_step();
+            robot.time_us_now += 10000u;
+            app.step();
         }
     }
 
     /// Komutu 10 Hz'de yineleyerek sürer.
-    static void drive(float linear, float angular, double seconds)
+    void drive(float linear, float angular, double seconds)
     {
         for (int i = 0; i < std::lround(seconds * 10.0); ++i) {
             send(linear, angular);
@@ -87,7 +126,7 @@ protected:
         }
     }
 
-    static odometry_message_t last_odometry()
+    odometry_message_t last_odometry()
     {
         frame_parser_t parser{};
         std::optional<odometry_message_t> last;
@@ -102,7 +141,7 @@ protected:
         return last.value_or(odometry_message_t{});
     }
 
-    static void expect_odometry_matches_robot()
+    void expect_odometry_matches_robot()
     {
         const auto odometry = last_odometry();
         EXPECT_NEAR(odometry.x, robot.x, 0.005);
@@ -118,6 +157,14 @@ TEST_F(Firmware, DrivesStraightAtTheCommandedSpeed)
     EXPECT_NEAR(robot.turn_rate(), 0.0, 0.005);
     drive(0.0f, 0.0f, 1.0);
     EXPECT_NEAR(robot.velocity(), 0.0, 0.001);
+    expect_odometry_matches_robot();
+}
+
+TEST_F(Firmware, DrivesBackwards)
+{
+    drive(-0.5f, 0.0f, 3.0);
+    EXPECT_NEAR(robot.velocity(), -0.5, 0.005);
+    drive(0.0f, 0.0f, 1.0);
     expect_odometry_matches_robot();
 }
 
@@ -170,8 +217,8 @@ TEST_F(Firmware, IgnoresCorruptAndInvalidCommands)
 TEST_F(Firmware, SurvivesCounterWraparound)
 {
     robot.first_ticks = std::numeric_limits<std::int32_t>::max() - 1000;
-    robot.time_us = std::numeric_limits<std::uint32_t>::max() - 1000000u;
-    app_init();
+    robot.time_us_now = std::numeric_limits<std::uint32_t>::max() - 1000000u;
+    app.init();
     drive(0.5f, 0.0f, 3.0);
     EXPECT_NEAR(robot.velocity(), 0.5, 0.005);
     drive(0.0f, 0.0f, 1.0);
@@ -179,35 +226,3 @@ TEST_F(Firmware, SurvivesCounterWraparound)
 }
 
 }  // namespace
-
-// --- hal.h'nin bu testteki karşılığı ---
-
-void hal_motor_set_duty(std::uint8_t motor, float duty)
-{
-    ASSERT_LT(motor, 2);
-    ASSERT_LE(std::abs(duty), 1.0f);
-    robot.duty[motor] = duty;
-}
-
-std::int32_t hal_encoder_ticks(std::uint8_t encoder)
-{
-    const auto ticks = static_cast<std::int64_t>(
-        std::floor(robot.angle[encoder] / (2.0 * M_PI) * TICKS_PER_REV));
-    return static_cast<std::int32_t>(static_cast<std::uint32_t>(robot.first_ticks + ticks));
-}
-
-std::uint32_t hal_time_us() { return robot.time_us; }
-
-std::size_t hal_serial_read(std::uint8_t* data, std::size_t size)
-{
-    const auto count = std::min(size, robot.to_mcu.size());
-    std::copy_n(robot.to_mcu.begin(), count, data);
-    robot.to_mcu.erase(robot.to_mcu.begin(), robot.to_mcu.begin() + static_cast<long>(count));
-    return count;
-}
-
-std::size_t hal_serial_write(const std::uint8_t* data, std::size_t size)
-{
-    robot.from_mcu.insert(robot.from_mcu.end(), data, data + size);
-    return size;
-}
