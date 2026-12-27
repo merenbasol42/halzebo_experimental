@@ -1,7 +1,11 @@
 # halzebo_add_sketch(<ad> <sketch klasörü> [LIBRARIES <kitaplık klasörü>...])
 #
-# Arduino sketch'ini, Halzebo eklentisinin yükleyebileceği lib<ad>.so olarak derler. Klasörün
-# içindeki bütün .ino, .cpp ve .c dosyaları derlenir. Klasörle aynı adlı .ino ana dosyadır.
+# Arduino sketch'ini, Halzebo eklentisinin yükleyebileceği lib<ad>.so olarak derler. Klasör iki
+# türlü olabilir:
+#   - Arduino IDE sketch'i: klasörün içindeki .ino, .cpp ve .c dosyaları derlenir. Klasörle aynı
+#     adlı .ino ana dosyadır.
+#   - .ino'suz klasör, örneğin bir PlatformIO projesinin src/'si: alt klasörlerdekiler dahil
+#     bütün .cpp ve .c dosyaları derlenir. setup() ve loop() bunların birindedir.
 #
 # LIBRARIES: indirilmiş Arduino kitaplıklarının klasörleri; kaynakları src/ altında ya da
 # doğrudan klasörün içinde olabilir.
@@ -15,18 +19,26 @@ function(halzebo_add_sketch name folder)
   get_filename_component(folder "${folder}" ABSOLUTE)
 
   file(GLOB sketches CONFIGURE_DEPENDS "${folder}/*.ino")
-  get_filename_component(main "${folder}" NAME)
-  set(main "${folder}/${main}.ino")
-  if(NOT main IN_LIST sketches)
-    message(FATAL_ERROR "halzebo_add_sketch: ${main} yok; ana dosyanın adı klasörünkiyle aynı olmalı")
+  if(sketches)
+    get_filename_component(main "${folder}" NAME)
+    set(main "${folder}/${main}.ino")
+    if(NOT main IN_LIST sketches)
+      message(FATAL_ERROR "halzebo_add_sketch: ${main} yok; ana .ino'nun adı klasörünkiyle aynı olmalı")
+    endif()
+    list(REMOVE_ITEM sketches "${main}")
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/${name}.ino.cpp")
+    add_custom_command(OUTPUT "${generated}"
+      COMMAND Python3::Interpreter "${dir}/cmake/ino_to_cpp.py" "${generated}" "${main}" ${sketches}
+      DEPENDS "${dir}/cmake/ino_to_cpp.py" "${main}" ${sketches}
+      COMMENT "${name}: .ino dosyaları C++'a çevriliyor" VERBATIM)
+    file(GLOB sources CONFIGURE_DEPENDS "${folder}/*.cpp" "${folder}/*.c")
+    list(APPEND sources "${generated}")
+  else()
+    file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${folder}/*.cpp" "${folder}/*.c")
+    if(NOT sources)
+      message(FATAL_ERROR "halzebo_add_sketch: ${folder} içinde .ino, .cpp ya da .c dosyası yok")
+    endif()
   endif()
-  list(REMOVE_ITEM sketches "${main}")
-  set(generated "${CMAKE_CURRENT_BINARY_DIR}/${name}.ino.cpp")
-  add_custom_command(OUTPUT "${generated}"
-    COMMAND Python3::Interpreter "${dir}/cmake/ino_to_cpp.py" "${generated}" "${main}" ${sketches}
-    DEPENDS "${dir}/cmake/ino_to_cpp.py" "${main}" ${sketches}
-    COMMENT "${name}: .ino dosyaları C++'a çevriliyor" VERBATIM)
-  file(GLOB sources CONFIGURE_DEPENDS "${folder}/*.cpp" "${folder}/*.c")
 
   # Başkasının kodu: uyarıları bizim düzeltebileceğimiz şeyler değildir
   set(foreign "${api}/api/Common.cpp" "${api}/api/IPAddress.cpp" "${api}/api/Print.cpp"
@@ -49,7 +61,7 @@ function(halzebo_add_sketch name folder)
   set_source_files_properties(${api}/api/Common.cpp ${api}/api/IPAddress.cpp ${api}/api/Print.cpp
     ${api}/api/Stream.cpp ${api}/api/String.cpp PROPERTIES COMPILE_DEFINITIONS HOST)
 
-  add_library(${name} SHARED "${generated}" ${sources} "${dir}/core/core.cpp" ${foreign})
+  add_library(${name} SHARED ${sources} "${dir}/core/core.cpp" ${foreign})
   target_include_directories(${name} PRIVATE "${dir}/core" "${folder}")
   target_include_directories(${name} SYSTEM PRIVATE
     "${api}" "${api}/api/deprecated" "${api}/api/deprecated-avr-comp" ${library_dirs})

@@ -43,6 +43,7 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 | **`Serial` baud hızında gönderir**, 64 baytlık tampon dolunca bekletir. | 9600 baud'da çok yazmanın `loop()`'u yavaşlatması sık bir hatadır, simülasyonda da görülmeli. Alma yönünde hız sınırı yoktur. | `core.cpp` |
 | **Karşılığı olmayan işlev derlenmez.** | Boş bir `analogRead`, çalışıyormuş gibi görünürdü. | `core.cpp` |
 | **`Print`, `Stream` ve `String`, Arduino'nun kendi [ArduinoCore-API](https://github.com/arduino/ArduinoCore-API)'sinden değiştirilmeden kopyalanır.** | Davranışları gerçek kartlarla aynı olsun. Lisansı LGPL 2.1'dir; Halzebo'nun lisansı seçilirken hesaba katılmalıdır. | `third_party/` |
+| **Sketch bir `.ino` klasörü ya da yalnızca `.cpp` içeren bir klasördür.** `.ino` varsa Arduino IDE'nin, yoksa PlatformIO'nun `src/` kuralları geçerlidir. | Eldeki proje, dosyaları taşınmadan simülasyona bağlanır. | `halzebo_add_sketch.cmake` |
 | **Çekirdek her sketch'le birlikte derlenir**, ortak kitaplık değildir. | Arduino'da her şey genel değişkendir; iki robotun durumu karışmaz. | `halzebo_add_sketch.cmake` |
 
 ## Küçük örnek (halzebo_example)

@@ -94,6 +94,15 @@ kitaplıkları da orada belirtin:
 halzebo_add_sketch(${PROJECT_NAME} my_sketch LIBRARIES libraries/PID)
 ```
 
+`.ino` şart değildir. PlatformIO projelerindeki gibi yalnızca `.cpp` dosyaları olan bir klasör de olur;
+alt klasörler de derlenir. Projenin `include/` klasörünü ve `lib/` altındaki kitaplıkları `LIBRARIES`'e yazın:
+
+```cmake
+halzebo_add_sketch(${PROJECT_NAME} src LIBRARIES include lib/PID)
+```
+
+`.cpp` dosyasında `#include <Arduino.h>` satırını ve sonradan tanımlanan işlevlerin bildirimlerini siz yazarsınız.
+
 Kendi modelinizde eklentiyi `<model>` içine yazın. Göreli yol, model dosyasının klasörüne göredir:
 
 ```xml

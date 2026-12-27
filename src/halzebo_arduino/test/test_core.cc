@@ -34,10 +34,10 @@ public:
     }
 
     /// Eklenti gibi: yükler, kablolamayı denetletir, ilk adımda init ve step çağırır
-    void start()
+    void start(const char* sketch = TEST_SKETCH)
     {
-        ASSERT_FALSE(dlopen(TEST_SKETCH, RTLD_LAZY | RTLD_NOLOAD)) << "önceki sketch bellekte kalmış";
-        library_ = dlopen(TEST_SKETCH, RTLD_NOW | RTLD_LOCAL);
+        ASSERT_FALSE(dlopen(sketch, RTLD_LAZY | RTLD_NOLOAD)) << "önceki sketch bellekte kalmış";
+        library_ = dlopen(sketch, RTLD_NOW | RTLD_LOCAL);
         ASSERT_TRUE(library_) << dlerror();
         const auto bind = reinterpret_cast<halzebo_bind_t>(dlsym(library_, HALZEBO_BIND_SYMBOL));
         ASSERT_TRUE(bind);
@@ -140,6 +140,17 @@ TEST(Sketch, StartsAndCanBeLoadedAgain)
         plugin.start();
         EXPECT_EQ(plugin.written, "hazir 42\r\n");  // 42: LIBRARIES ile derlenen kitaplıktan
     }
+}
+
+TEST(Sketch, MayBeAPlatformIoSourceFolder)
+{
+    FakePlugin plugin;
+    ASSERT_NO_FATAL_FAILURE(plugin.start(TEST_CPP_SKETCH));
+    plugin.run(120);
+    ASSERT_EQ(plugin.led.size(), 3u);
+    EXPECT_TRUE(plugin.led[0].second);
+    EXPECT_FALSE(plugin.led[1].second);
+    EXPECT_TRUE(plugin.led[2].second);
 }
 
 TEST(Sketch, WaitingLetsTheSimulationRun)
