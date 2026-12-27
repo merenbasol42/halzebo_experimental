@@ -282,6 +282,42 @@ colcon build --symlink-install --packages-up-to halzebo_example_imu halzebo_exam
 Sıfırlama biti gibi özel yazmaçlar, yazmacı olmayan çipler ve I2C'li motor için:
 [nasil-calisir.md, 6. bölüm](docs/nasil-calisir.md#6-i2c-ve-spi-komponenti-nasıl-yazılır).
 
+## Komponentinizi paylaşmak
+
+Yazdığınız komponenti başka projelerde de kullanmak ya da başkasına vermek için ayrı bir pakete koyun. Kopyalanacak
+örnek [`halzebo_example_component`](src/halzebo_example_component)'tir; içinde açı ölçen bir I2C çipi olan AS5600 var:
+
+```bash
+cp -r src/halzebo_example_component src/my_components
+sed -i 's/halzebo_example_component/my_components/g' src/my_components/{package.xml,CMakeLists.txt,cmake/components.cmake}
+rosdep install --from-paths src/my_components --ignore-src -y
+colcon build --symlink-install --packages-up-to my_components && source install/setup.bash
+```
+
+| Dosya | İçinde ne var |
+|---|---|
+| `components/as5600.cpp` | Komponent. Kendinizinkini yanına koyun |
+| `cmake/components.cmake` | Paketteki komponentlerin ve istedikleri kitaplıkların listesi |
+| `package.xml` | Aynı kitaplıklar, bu kez `rosdep` kursun diye |
+| `test/` | Komponenti Gazebo'da penceresiz deneyen küçük bir sketch ve test |
+
+Paketi kullanan, onu çalışma alanının `src/` klasörüne koyar, `package.xml`'ine `<build_depend>my_components</build_depend>`
+ve `CMakeLists.txt`'ine şu iki satırı yazar. Komponentin hangi kitaplıkları istediğini bilmesi gerekmez:
+
+```cmake
+find_package(my_components REQUIRED)
+halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS} my_components::components)
+```
+
+Sonra komponenti model dosyasında hazır olanlar gibi takar:
+
+```xml
+<component type="As5600"> <joint>arm_joint</joint> </component>
+```
+
+Komponent kaynak olarak paylaşılır, kullanan projenin koduyla birlikte derlenir. İki komponent aynı adı taşıyamaz: paylaşacağınız
+sınıfa ayırt edici bir ad verin. AS5600 gerçek çiple henüz denenmedi.
+
 ## Büyük örnek: tamr
 
 [`src/tamr`](src/tamr) bütün bir robottur: iki tahrik tekerlekli, lidarlı, kameralı ve

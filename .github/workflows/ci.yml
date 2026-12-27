@@ -74,3 +74,20 @@ jobs:
           source install/setup.bash
           colcon test
           colcon test-result --verbose
+
+      # Kopyalanan paket, yine kopyalanan bir projede find_package ile kullanılır
+      - name: "Komponentinizi paylaşmak: örneğin kopyası"
+        run: |
+          source install/setup.bash
+          cp -r src/halzebo_example_component src/my_components
+          sed -i 's/halzebo_example_component/my_components/g' src/my_components/{package.xml,CMakeLists.txt,cmake/components.cmake}
+          rosdep install --from-paths src/my_components --ignore-src -y
+          cp -r src/halzebo_example src/my_robot
+          sed -i 's/halzebo_example/my_robot/' src/my_robot/{package.xml,CMakeLists.txt,gazebo/arm.sdf}
+          sed -i 's|<build_depend>halzebo_components</build_depend>|&<build_depend>my_components</build_depend>|' src/my_robot/package.xml
+          sed -i 's|^halzebo_add_sketch(.*HALZEBO_COMPONENTS}|find_package(my_components REQUIRED)\n& my_components::components|' src/my_robot/CMakeLists.txt
+          colcon build --symlink-install --packages-up-to my_robot
+          source install/setup.bash
+          grep -q As5600 install/my_robot/lib/libmy_robot.so
+          colcon test --packages-select my_components my_robot
+          colcon test-result --verbose

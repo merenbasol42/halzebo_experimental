@@ -44,6 +44,7 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 | **Komponent ayrı bir `<plugin>` değildir**, sketch'le aynı `.so`'da derlenir. | Pin tablosu o `.so`'nun içindedir. Bedeli: komponent kaynak olarak paylaşılır, derlenmiş olarak değil. | `board.cpp`, `halzebo_add_sketch.cmake` |
 | **Hazır motor, enkoder, anahtar, potansiyometre, buton ve LED ayrı bir pakettedir** (`halzebo_components`) ve yalnızca `component.hpp` ile `board.hpp`'yi kullanır. | Kullanıcınınkinden ayrıcalıkları olmaz; bir eksik çıkınca araç herkes için gelişir (`required_joint`, `required_positive`). Eklentinin kendisi hiçbir komponenti tanımaz; YAML'daki eski motor ve enkoder listeleri `tamr` taşınınca silindi. | `halzebo_components` |
 | **Hazır komponentler `DEVICES ${HALZEBO_COMPONENTS}` ile seçilir**, kullanıcının dosyalarıyla aynı yoldan. | `halzebo_add_sketch`'e onları tanıyan bir satır girmez, başka bir paket de komponentlerini böyle dağıtabilir. Bedeli: kullanılmayanlar da derlenir. | `halzebo_components.cmake` |
+| **Paylaşılan komponent paketi `DEVICES`'a bir CMake `INTERFACE` hedefiyle verilir** (`halzebo_example_component::components`). | Hedef, kaynaklarla birlikte onların kitaplıklarını da taşır; kullanan proje kitaplığı bilmez. Unutulan `find_package` derlemede söylenir; boş kalan bir değişken ise ancak Gazebo açılınca belli olurdu. Kitaplığı olmayan `${HALZEBO_COMPONENTS}` değişken olarak kaldı. | `halzebo_add_sketch.cmake`, `halzebo_example_component` |
 | **Hazır türlerin adı `Halzebo` ile başlar** (`HalzeboMotor`). | Aynı adda iki tür hatadır; kullanıcı kendi komponentine `Motor` diyebilmelidir. | Bütün model dosyaları |
 | **Komponentin `update`'i her fizik adımında, koddan önce çağrılır.** | Gazebo torku tek adım uygular; `period_us`'de bir verilseydi motor aradaki adımlarda boşta kalırdı. Tek sıra seçildi: sensör taze okunur, motor yeni PWM'i bir fizik adımı sonra uygular. | `System.cc`, `host.h` |
 | **Pin değişikliği komponente anında haber verilir, komponentin yazdığı ise koda sırayla verilir.** Kesme işlevi pini kendi kenarının anındaki, `loop()` ise en son hâliyle okur. | Step darbeleri ve enkoder kenarları fizik adımından kısadır. Kesmeler kapalıyken kenarlar bekler, kaybolmaz. | `core.cpp`, `board.cpp` |
@@ -120,9 +121,6 @@ değişince o da elle değiştirilir. Gerçek kart için derleme (PlatformIO) de
 3. Seri hattın hızını, gecikmesini ve bayt kaybını taklit etmek.
 4. IMU'ya gürültü ve sıfır kayması eklemek: simülasyondaki jiroskop kusursuz, bu yüzden odometri
    gerçekte olacağından iyi görünüyor.
-5. Komponent paylaşmayı kolaylaştırmak: kopyalanacak örnek bir komponent paketi, kısa bir anlatım ve ek kitaplık isteyen
-   komponentler. Bugün `DEVICES` yalnızca kaynak dosyası taşıyor, komponentin kitaplığını kullanan proje bağlamak
-   zorunda; kaynakları ve kitaplıkları taşıyan bir CMake `INTERFACE` hedefi denendi, derleniyor.
-6. Eksik Arduino işlevleri: `pulseIn` (HC-SR04), `shiftIn`, `shiftOut`, `tone` ve `Servo`. Yaygın kitaplıklardan HX711
+5. Eksik Arduino işlevleri: `pulseIn` (HC-SR04), `shiftIn`, `shiftOut`, `tone` ve `Servo`. Yaygın kitaplıklardan HX711
    `shiftIn`, SSD1306 `util/delay.h`, SerialTransfer `Wire.onReceive` olmadığı için derlenmiyor.
-7. Lisans seçmek: lisanssız kodu başkası kullanamaz. ArduinoCore-API'nin LGPL 2.1 olması hesaba katılmalı.
+6. Lisans seçmek: lisanssız kodu başkası kullanamaz. ArduinoCore-API'nin LGPL 2.1 olması hesaba katılmalı.

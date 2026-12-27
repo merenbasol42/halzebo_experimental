@@ -1,5 +1,5 @@
 # halzebo_add_sketch(<ad> <sketch klasörü> [LIBRARIES <kitaplık klasörü>...]
-#                    [DEVICES <kaynak>...])
+#                    [DEVICES <kaynak ya da hedef>...])
 #
 # Arduino sketch'ini, Halzebo eklentisinin yükleyebileceği lib<ad>.so olarak derler. Klasör iki
 # türlü olabilir:
@@ -13,6 +13,8 @@
 #
 # DEVICES: karta takılı komponentlerin simüle karşılıkları, halzebo/component.hpp ile yazılır.
 # Gazebo'ya bağlanırlar; sketch'in klasörünün dışında tutun ki gerçek kart için derlenmesinler.
+# Başka bir paketin komponentleri CMake hedefi olarak verilir (halzebo_example_component::components);
+# hedef, kaynakların yanında onların istediği kitaplıkları da taşır.
 set(_halzebo_arduino_dir "${CMAKE_CURRENT_LIST_DIR}/..")
 
 function(halzebo_add_sketch name folder)
@@ -65,14 +67,26 @@ function(halzebo_add_sketch name folder)
   set_source_files_properties(${api}/api/Common.cpp ${api}/api/IPAddress.cpp ${api}/api/Print.cpp
     ${api}/api/Stream.cpp ${api}/api/String.cpp PROPERTIES COMPILE_DEFINITIONS HOST)
 
-  add_library(${name} SHARED ${sources} ${ARG_DEVICES} "${dir}/core/core.cpp" "${dir}/core/board.cpp"
+  set(device_sources "")
+  set(device_targets "")
+  foreach(device IN LISTS ARG_DEVICES)
+    if(TARGET "${device}")
+      list(APPEND device_targets "${device}")
+    elseif(device MATCHES "^(.+)::")
+      message(FATAL_ERROR "halzebo_add_sketch: ${device} yok; önce find_package(${CMAKE_MATCH_1} REQUIRED) yazın")
+    else()
+      list(APPEND device_sources "${device}")
+    endif()
+  endforeach()
+
+  add_library(${name} SHARED ${sources} ${device_sources} "${dir}/core/core.cpp" "${dir}/core/board.cpp"
     "${dir}/core/spi.cpp" "${dir}/core/wire.cpp" ${foreign})
   target_include_directories(${name} PRIVATE "${dir}/core" "${folder}")
   target_include_directories(${name} SYSTEM PRIVATE
     "${api}" "${api}/api/deprecated" "${api}/api/deprecated-avr-comp" ${library_dirs})
   target_link_libraries(${name} PRIVATE halzebo::headers)
   if(ARG_DEVICES)
-    target_link_libraries(${name} PRIVATE gz-sim8::gz-sim8)
+    target_link_libraries(${name} PRIVATE gz-sim8::gz-sim8 ${device_targets})
   endif()
   target_compile_definitions(${name} PRIVATE ARDUINO=10819 ARDUINO_ARCH_GAZEBO)
   # Karşılığı olmayan bir Arduino işlevi, simülasyon açılırken değil derlenirken belli olsun

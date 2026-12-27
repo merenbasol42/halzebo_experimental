@@ -485,6 +485,33 @@ gz sim -r src/halzebo_example_l298n/gazebo/arm.sdf
 
 Aynı kod Uno ve ESP32-S3 için derlendi, ama gerçek L298N ve motorla hiç denenmedi.
 
+### Komponenti başka projelerle paylaşmak
+
+`gazebo/l298n.cpp` yalnızca kendi projesinde kullanılır. Başka projeler de kullanacaksa onu ayrı bir pakete koyarsınız.
+Komponent başka bir kitaplık istiyorsa paket onu da taşır:
+
+```mermaid
+flowchart LR
+    L["angles
+açı hesabı kitaplığı"]
+    P["KOMPONENT PAKETİ
+as5600.cpp + angles"]
+    R["KULLANAN PROJE
+arm.ino + arm.sdf"]
+    L --> P -->|"DEVICES my_components::components"| R
+
+    classDef kod fill:#fff3bf,stroke:#e67700,color:#212529
+    classDef sim fill:#d0ebff,stroke:#1971c2,color:#212529
+    classDef gz fill:#e9ecef,stroke:#495057,color:#212529
+    class R kod
+    class P sim
+    class L gz
+```
+
+`my_components::components` bir CMake **hedefidir**: kaynak dosyalarını ve onların kitaplıklarını tek ad altında toplar.
+Pakette bir kez yazılır ([`components.cmake`](../src/halzebo_example_component/cmake/components.cmake)), kullanan proje
+yalnızca adını söyler. Kopyalama adımları: [README](../README.md#komponentinizi-paylaşmak).
+
 ### Ayarları okumak
 
 - **Zorunlu alan için `halzebo::required<int>(sdf, "ena")`.** Alan yoksa ya da okunamıyorsa hata verir. Gazebo'nun kendi
@@ -970,6 +997,7 @@ Kural şudur: **hiçbir şey çalışıyormuş gibi görünmez.** Aşağıdakile
 | `<component>`'te bir alanı unutmak ya da yanlış yazmak | `L298n: <ena> eksik` |
 | `<ena>7x</ena>` yazmak | `L298n: <ena> okunamadı: '7x'` |
 | `type`'ı yanlış yazmak | `'L298' adında bir komponent türü yok. Tanımlı olanlar: L298n` |
+| Komponent paketinin `find_package` satırını unutmak | Derlenmez: `my_components::components yok; önce find_package(my_components REQUIRED) yazın` |
 | `CMakeLists.txt`'te `${HALZEBO_COMPONENTS}`'i unutmak | `'HalzeboMotor' adında bir komponent türü yok. Tanımlı olanlar: yok` |
 | I2C adresini yanlış yazmak | `I2C: 0x30 adresinde komponent yok (takılı olanlar: 0x31).` |
 | SPI'da CS pinini LOW yapmayı unutmak | `SPI: seçili komponent yok, okunan her bayt 0xFF'tir. Kod önce CS pinini LOW yapmalı (takılı olanlar: CS pini 10).` |
