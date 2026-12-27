@@ -30,7 +30,7 @@ extern "C" {
 #endif
 
 /// İletilerden biri değişince artırılır; MCU status_message içinde bildirir.
-#define PROTOCOL_VERSION 1u
+#define PROTOCOL_VERSION 2u
 
 enum {
     MESSAGE_VELOCITY = 0x01,
@@ -56,6 +56,7 @@ typedef struct {
 enum {
     STATUS_ESTOP = 1 << 0,            ///< Acil durdurma butonu basılı, motorlar durduruldu
     STATUS_COMMAND_TIMEOUT = 1 << 1,  ///< Bir süredir hız komutu gelmiyor, robot duruyor
+    STATUS_IMU_MISSING = 1 << 2,      ///< IMU okunamıyor, state_message'daki ölçümleri sıfırdır
 };
 
 typedef struct {

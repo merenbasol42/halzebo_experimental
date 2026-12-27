@@ -361,10 +361,6 @@ halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS})
 ayrıcalığı yoktur, sizin kullanacağınız araçla yazılmışlardır. Birini biraz değiştirmek isterseniz dosyasını projenize
 kopyalayıp sınıfın adını değiştirin.
 
-> **`halzebo.yaml`'daki `motors`, `encoders`, `inputs` ve `outputs` listeleri** eski yoldur, Arduino'suz `tamr` için durur.
-> Hâlâ çalışırlar; L298N örneğinin enkoderi ve LED'i de oradadır. Bir pin ya YAML'da ya bir komponentte olabilir,
-> ikisinde birden olamaz.
-
 **Henüz eklenemeyenler:** analog sensör (`analogRead`), `Servo`, CAN ya da ikinci bir seri port kullananlar. Bunlar
 kartın özellikleridir, önce sanal karta eklenmeleri gerekir.
 
@@ -920,8 +916,7 @@ kol, tekerlek, yer"]
   tarafında karta ilişkin değişen yalnızca bu yoldur.
 - **Lidar ve kamera** şemada yoktur, çünkü karta değil bilgisayara bağlıdırlar.
 - **Küçük robotta 1. katman gerekmez.** Kol örneğinde seri portu yalnızca siz okursunuz.
-- **Altı katmanın hepsini kullanan tek örnek [`tamr`](../src/tamr)'dır.** Kart kodu henüz Arduino'ya taşınmadı: 3. ve 4.
-  katmanda şimdilik eski arayüz, `hal.hpp` durur.
+- **Altı katmanın hepsini kullanan tek örnek [`tamr`](../src/tamr)'dır.**
 
 Halzebo üç pakettir: [`halzebo`](../src/halzebo) Gazebo eklentisini, [`halzebo_arduino`](../src/halzebo_arduino) sanal
 kartı, yani Arduino işlevlerinin simülasyondaki karşılığını, pin tablosunu, I2C ve SPI hatlarını,
@@ -933,10 +928,9 @@ Kural şudur: **hiçbir şey çalışıyormuş gibi görünmez.** Aşağıdakile
 
 | Yaptığınız | Gördüğünüz |
 |---|---|
-| LED'i model dosyasında 13 yerine 12'ye takmak | `Uygulama 13 numaralı çıkış pini ile çalışmak istedi, yapılandırmada öyle bir çıkış pini yok; 'outputs' listesine ekleyin ya da pini bir komponente takın.` |
+| LED'i model dosyasında 13 yerine 12'ye takmak | `pin 13: kod kullanıyor, ama pine takılı bir komponent yok; model dosyasına <component> ekleyin.` |
 | `stall_torque`'u yanlış yazmak | `HalzeboMotor: <stall_torque> eksik` |
 | Modelde olmayan bir eklem yazmak | `HalzeboMotor: modelde 'kol' eklemi yok. Modeldeki eklemler: fix, arm_joint` |
-| Bir pini hem YAML'da hem komponentte kullanmak | `pin 13 hem halzebo.yaml'da hem bir <component>'te kullanılıyor; birinden silin` |
 | İki komponentin aynı pine yazması | `HalzeboButton: pin 2: iki komponent birden yazıyor` |
 | `<component>`'te bir alanı unutmak ya da yanlış yazmak | `L298n: <ena> eksik` |
 | `<ena>7x</ena>` yazmak | `L298n: <ena> okunamadı: '7x'` |
@@ -967,7 +961,7 @@ biliyorsanız simülasyon da sizinle birlikte yanılır.
 
 ## 12. Neden Arduino, bugün neredeyiz?
 
-Kod ile kart arasında ortak bir dil gerekiyordu. İlk sürümde bu dili kendimiz yazmıştık: `hal.hpp`. Çalışıyordu, ama
+Kod ile kart arasında ortak bir dil gerekiyordu. İlk sürümde bu dili kendimiz yazmıştık: `hal.hpp` (artık yok). Çalışıyordu, ama
 kullanıcının kodunu ona göre baştan yazması gerekiyordu. Arduino zaten birçok kartın konuştuğu ortak dildir.
 
 | | Önceki yol: `hal.hpp` | Bugünkü yol: Arduino |
@@ -986,8 +980,8 @@ Bugünkü durum:
 | ✅ Çalışıyor | Motor, enkoder, buton, LED, `Serial`, I2C ve SPI hatları; hepsi Gazebo'da, otomatik testleriyle |
 | ✅ Çalışıyor | Pinle bağlanan kendi komponentiniz ([5. bölüm](#5-komponent-eklemek)); örneği L298N, Gazebo'da otomatik testli |
 | ✅ Çalışıyor | I2C ve SPI ile bağlanan kendi komponentiniz ([6. bölüm](#6-i2c-ve-spi-komponenti-nasıl-yazılır)); örnekleri MPU6050 ve MCP3008, Gazebo'da otomatik testli |
+| ✅ Çalışıyor | Bütün bir robot: [`tamr`](../src/tamr). Kart kodu Gazebo'da ROS 2 ile, gerçek ESP32-S3'te ise kartın taklit ettiği tekerleklerle denendi |
 | 🟡 Yarım | Örnekler Uno ve ESP32-S3 için derlendi, ama gerçek motor ya da sensörle hiç denenmedi |
-| 🟡 Taşınacak | Büyük örnek [`tamr`](../src/tamr) hâlâ `hal.hpp` kullanıyor; taşınınca `hal.hpp` silinecek |
 | ❌ Yok | `analogRead`, `Servo`, `Serial1` ve CAN; step motor yazılabilir ama hazır örneği yok |
 
 [rapor.md](rapor.md) Arduino'ya geçmeden önce yazıldı. Ölçümleri `hal.hpp`'li sürümündür; "var olan kod olduğu gibi

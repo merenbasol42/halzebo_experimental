@@ -132,6 +132,9 @@ private:
         }
         joint_states_->publish(joints);
 
+        if (status_ && status_->flags & STATUS_IMU_MISSING) {
+            return;  // sıfırlar yayınlansa odometri robotu dönmüyor sanırdı
+        }
         sensor_msgs::msg::Imu imu;
         imu.header.stamp = stamp;  // joint_states ile aynı: odometry ikisini damgayla eşler
         imu.header.frame_id = imu_frame_;
@@ -150,6 +153,10 @@ private:
         const bool estop = status.flags & STATUS_ESTOP;
         if (estop != (status_ && status_->flags & STATUS_ESTOP)) {
             RCLCPP_WARN(get_logger(), "Acil durdurma %s", estop ? "BASILI" : "bırakıldı");
+        }
+        if (status.flags & STATUS_IMU_MISSING) {
+            RCLCPP_ERROR_THROTTLE(get_logger(), steady_clock_, 5000,
+                                  "MCU IMU'yu okuyamıyor; imu/data_raw yayınlanmıyor");
         }
         if (status.protocol_version != PROTOCOL_VERSION) {
             RCLCPP_ERROR_THROTTLE(
@@ -178,6 +185,8 @@ private:
             report.summary(Level::ERROR, "MCU protokolün başka bir sürümünü konuşuyor");
         } else if (status_->flags & STATUS_ESTOP) {
             report.summary(Level::WARN, "Acil durdurma basılı");
+        } else if (status_->flags & STATUS_IMU_MISSING) {
+            report.summary(Level::ERROR, "IMU okunamıyor");
         } else if (status_->flags & STATUS_COMMAND_TIMEOUT) {
             report.summary(Level::OK, "Komut bekleniyor");
         } else {

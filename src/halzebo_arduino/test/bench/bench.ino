@@ -60,7 +60,6 @@ void runCommand(int command) {
       digitalWrite(MOTOR_PIN, HIGH);
       delay(2);
       digitalWrite(MOTOR_PIN, LOW);
-      analogWrite(LED_PIN, 200);  // PWM'i olmayan pin
       break;
     case 'm':
       report("mikro", micros() < micros());

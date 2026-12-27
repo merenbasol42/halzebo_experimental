@@ -123,7 +123,7 @@ def generate_launch_description():
                 str(share("tamr_bringup") / "launch" / "robot.launch.py")),
             launch_arguments={
                 "port": SERIAL_PORT,
-                "mcu_config": str(share("tamr_firmware") / "config" / "halzebo.yaml"),
+                "mcu_config": str(share("tamr_firmware") / "gazebo" / "halzebo.yaml"),
                 "use_sim_time": "true",
                 "slam": LaunchConfiguration("slam"),
                 "nav": LaunchConfiguration("nav"),

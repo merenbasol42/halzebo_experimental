@@ -1,4 +1,4 @@
-"""tamr'ın MCU kodu Gazebo'da: seri porttan komut verilir, MCU'nun yolladığı ölçümlerden
+"""tamr'ın kart kodu Gazebo'da: seri porttan komut verilir, kartın yolladığı ölçümlerden
 hesaplanan yol, robotun Gazebo'daki gerçek konumuyla karşılaştırılır.
 
 ROS düğümü ve pencere yoktur. Gazebo testin içinde adım adım ilerletildiği için komutlar hep
@@ -15,7 +15,9 @@ import time
 
 from ament_index_python.packages import get_package_share_directory
 import gz.math7  # noqa: F401  world_pose'un döndürdüğü tip burada tanımlı
+from gz.msgs10.boolean_pb2 import Boolean
 from gz.sim8 import Link, Model, TestFixture, World, world_entity
+from gz.transport13 import Node
 import pytest
 import xacro
 import yaml
@@ -46,6 +48,8 @@ WORLD = """<?xml version="1.0"?>
 COMMAND_PERIOD = 0.05
 # protocol.h'deki state_message_t: saat, 2 tik, 2 tekerlek hızı, jiroskop, ivmeölçer
 STATE = struct.Struct("<I2i2f3f3f")
+STATUS = struct.Struct("<BBH")  # status_message_t: sürüm, bayraklar, bozuk çerçeve
+ESTOP, COMMAND_TIMEOUT = 1, 2
 
 
 def velocity_frame(linear, angular):
@@ -53,13 +57,13 @@ def velocity_frame(linear, angular):
     return b"\xa5" + body + struct.pack("<H", crc_hqx(body, 0xFFFF))
 
 
-def state_messages(data):
-    size = STATE.size
+def messages(data, kind, layout):
+    size = layout.size
     start = 0
-    while (start := data.find(bytes([0xA5, 0x10, size]), start)) >= 0:
+    while (start := data.find(bytes([0xA5, kind, size]), start)) >= 0:
         body, crc = data[start + 1:start + 3 + size], data[start + 3 + size:start + 5 + size]
         if len(crc) == 2 and struct.unpack("<H", crc)[0] == crc_hqx(body, 0xFFFF):
-            yield STATE.unpack(body[2:])
+            yield layout.unpack(body[2:])
             start += size + 5
         else:
             start += 1
@@ -79,15 +83,16 @@ def integrate(states):
 
 
 def run(folder, sequence):
-    """(süre, doğrusal, açısal) dizisini sürer; süre boyunca komut yoksa hız None'dır.
+    """(süre, doğrusal, açısal) dizisini sürer; süre boyunca komut yoksa hız None'dır. Dizide
+    işlev varsa o anda, seri portla çağrılır.
 
-    Her adımın gerçek (x, y, yaw) konumunu ve MCU'nun ölçüm iletilerini döndürür.
+    Her adımın gerçek (x, y, yaw) konumunu, kartın ölçüm ve durum iletilerini döndürür.
     """
     serial = folder / "mcu"
     urdf = folder / "tamr.urdf"
     urdf.write_text(xacro.process_file(str(MODEL), mappings={
         "mcu_port": str(serial),
-        "mcu_config": str(share("tamr_firmware") / "config" / "halzebo.yaml")}).toxml())
+        "mcu_config": str(share("tamr_firmware") / "gazebo" / "halzebo.yaml")}).toxml())
     world = folder / "world.sdf"
     world.write_text(WORLD.format(urdf=urdf))
     fixture = TestFixture(str(world))
@@ -106,7 +111,11 @@ def run(folder, sequence):
     port = os.open(serial, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
     received = b""
     try:
-        for duration, linear, angular in sequence:
+        for part in sequence:
+            if callable(part):
+                part(port)
+                continue
+            duration, linear, angular = part
             for _ in range(round(duration / COMMAND_PERIOD)):
                 if linear is not None:
                     os.write(port, velocity_frame(linear, angular))
@@ -118,7 +127,8 @@ def run(folder, sequence):
                     pass
     finally:
         os.close(port)
-    return poses, list(state_messages(received))
+    return (poses, list(messages(received, 0x10, STATE)),
+            list(messages(received, 0x11, STATUS)))
 
 
 # Düz git, yerinde dön, yay çiz, dur
@@ -126,7 +136,7 @@ ROUTE = [(3.0, 0.5, 0.0), (2.0, 0.0, 0.8), (3.0, 0.4, 0.4), (1.0, 0.0, 0.0)]
 
 
 def test_drives_and_measurements_match_ground_truth(tmp_path):
-    poses, states = run(tmp_path, ROUTE)
+    poses, states, statuses = run(tmp_path, ROUTE)
     x, y, yaw = poses[-1]
     # İvme sınırsız bir robotun varacağı yer: 1.5 m düz, sonra 1 m yarıçaplı yay
     turned, final = 0.8 * 2.0, 0.8 * 2.0 + 0.4 * 3.0
@@ -145,6 +155,11 @@ def test_drives_and_measurements_match_ground_truth(tmp_path):
     assert states[-1][3:5] == pytest.approx((0.0, 0.0), abs=0.05)
     assert states[-1][8:11] == pytest.approx((0.0, 0.0, 9.8), abs=0.05)
 
+    # Ölçümler 50 Hz'de, kaymadan gelir; IMU dahil her şey çalışıyor
+    gaps = [after[0] - before[0] for before, after in pairwise(states)]
+    assert min(gaps) > 19900 and max(gaps) < 20100
+    assert {status[1:] for status in statuses} == {(0, 0)}
+
 
 def test_same_commands_give_bit_identical_runs(tmp_path):
     identical = run(tmp_path, ROUTE) == run(tmp_path, ROUTE)
@@ -152,7 +167,33 @@ def test_same_commands_give_bit_identical_runs(tmp_path):
 
 
 def test_stops_when_commands_stop(tmp_path):
-    poses, _ = run(tmp_path, [(2.0, 0.5, 0.0), (1.5, None, None)])
+    poses, _, statuses = run(tmp_path, [(2.0, 0.5, 0.0), (1.5, None, None)])
     assert poses[2200][0] > 0.7
     # Son komut 2.15. saniyede; zaman aşımı 0.6 s, duruş 0.2 s kadar sürer
     assert math.dist(poses[3100][:2], poses[-1][:2]) < 0.002
+    assert statuses[-1][1] == COMMAND_TIMEOUT
+
+
+def test_emergency_stop_button_overrides_commands(tmp_path):
+    button = Node().advertise("/tamr/estop", Boolean)
+
+    def press(_port):
+        button.publish(Boolean(data=True))
+        time.sleep(0.2)    # Gazebo'nun iş parçacığı iletiyi alsın
+
+    poses, _, statuses = run(tmp_path, [(2.0, 0.5, 0.0), press, (1.5, 0.5, 0.0)])
+    assert poses[2200][0] > 0.7
+    # PWM kesilince motorlar kendi zıt EMK'larıyla frenler, bu bir saniye sürer
+    assert math.dist(poses[3200][:2], poses[-1][:2]) < 0.002
+    assert statuses[-1][1] == ESTOP
+
+
+def test_ignores_corrupt_commands(tmp_path):
+    def send_corrupt(port):
+        frame = bytearray(velocity_frame(0.5, 0.0))
+        frame[4] ^= 1
+        os.write(port, frame)
+
+    poses, _, statuses = run(tmp_path, [(0.5, 0.0, 0.0), send_corrupt, (0.5, 0.0, 0.0)])
+    assert math.dist(poses[200][:2], poses[-1][:2]) < 0.002
+    assert statuses[-1][1:] == (0, 1)

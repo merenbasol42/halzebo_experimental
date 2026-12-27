@@ -1,0 +1,4 @@
+# Karta takılı komponentler burada değil: tamr_description/urdf/gazebo.xacro'dadır.
+
+app: libtamr_firmware.so
+period_us: 1000

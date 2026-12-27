@@ -107,7 +107,7 @@ Tek bir `board::Pin` tipi önerildi; `InputPin` ve `OutputPin` ayrımı yok, ç�
   kullandığı pin bağlı sayılmalı, yoksa her L298N pini boşuna uyarır. Hiçbir yere bağlı olmayan pinin uyarısı kalmalı.
 - **Eklenti ile `.so` arasındaki sözleşme** [`host.h`](../src/halzebo/include/halzebo/host.h)'dedir. Bugünkü `update`
   yalnızca `period_us`'de bir çağrılır, her fizik adımı için yeni bir çağrı gerekir. Yapı değişirse `HALZEBO_BIND`
-  sayısını artır; `HALZEBO_APP` ([`gazebo_hal.hpp`](../src/halzebo/include/halzebo/gazebo_hal.hpp), `tamr` kullanır) ve
+  sayısını artır; `HALZEBO_APP` (`gazebo_hal.hpp`, `tamr` kullanır) ve
   testlerdeki [`fake_plugin.hpp`](../src/halzebo_arduino/test/fake_plugin.hpp) da aynı tabloyu doldurur.
 - **Örnek alınacak kalıp I2C'dir:** `i2c_device.hpp` ve
   `i2c_bus.hpp`. Komponent genel nesnedir, kendini açılışta kaydeder;

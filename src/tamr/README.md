@@ -10,7 +10,7 @@ Yazılımı, gerçek bir AMR'deki gibi paketlere bölünmüştür:
 |---|---|---|
 | `tamr_description` | Robotun modeli (URDF) | bilgisayarda |
 | `tamr_protocol` | MCU ile bilgisayar arasındaki seri port protokolü; iki taraf da bunu derler | ikisinde |
-| `tamr_firmware` | MCU yazılımı: motor denetimi, enkoder, IMU, acil durdurma | MCU'da |
+| `tamr_firmware` | Kart kodu, bir Arduino sketch'i: motor denetimi, enkoder, IMU, acil durdurma | MCU'da |
 | `tamr_base` | Seri port sürücüsü ve odometri | bilgisayarda |
 | `tamr_slam` | Harita çıkarma (slam_toolbox) | bilgisayarda |
 | `tamr_navigation` | Haritada konum bulma (AMCL) ve gezinme (Nav2) | bilgisayarda |
@@ -21,7 +21,7 @@ Yazılımı, gerçek bir AMR'deki gibi paketlere bölünmüştür:
 ```
         Gazebo süreci                                     ROS 2
 ┌──────────────────────────┐   seri port   ┌─────────────┐ joint_states  ┌──────────┐
-│ tamr_firmware (MCU kodu) │◄─────────────►│ base_driver │──────────────►│ odometry │─► odom, tf
+│ tamr_firmware (tamr.ino) │◄─────────────►│ base_driver │──────────────►│ odometry │─► odom, tf
 │ motor, enkoder, IMU      │ tamr_protocol └─────────────┘ imu/data_raw  └──────────┘      │
 └──────────────────────────┘                      ▲ cmd_vel                                ▼
   lidar, kamera ──── ros_gz_bridge ───► scan ─────┼───────────────────────► SLAM / AMCL, Nav2
@@ -83,7 +83,7 @@ ros2 launch tamr_bringup robot.launch.py port:=/dev/ttyACM0 nav:=true map:=/yol/
 | `/cmd_vel` | teleop, Nav2 | `base_driver` MCU'ya iletir |
 | `/joint_states`, `/imu/data_raw` | `base_driver` | MCU'nun ölçümleri, 50 Hz |
 | `/odom`, `odom → base_footprint` | `odometry` | yol tekerleklerden, dönüş jiroskoptan |
-| `/diagnostics` | `base_driver` | bağlantı, acil durdurma, bozuk çerçeveler |
+| `/diagnostics` | `base_driver` | bağlantı, acil durdurma, okunamayan IMU, bozuk çerçeveler |
 | `/scan`, `/camera/image_raw`, `/camera/camera_info` | Gazebo | gerçek robotta sensör sürücüleri |
 | `/map`, `map → odom` | slam_toolbox ya da AMCL | |
 
@@ -91,35 +91,44 @@ Protokolün çerçevesi ve iletileri [`protocol.h`](tamr_protocol/include/tamr_p
 
 ## Test
 
-MCU kodu iki ayrı ortamda denenir: `test_firmware` Gazebo'suz, sahte bir HAL ile; `test_simulation.py`
-Gazebo'da, robotun üstünde. `test_nodes.py` ise sürücü ile odometriyi, seri portun ucunda MCU gibi
+Kart kodu iki ayrı ortamda denenir: `test_drive` sürüş denetleyicisini Gazebo'suz, `test_simulation.py`
+bütün sketch'i Gazebo'da, robotun üstünde dener. `test_nodes.py` ise sürücü ile odometriyi, seri portun ucunda MCU gibi
 konuşan bir testle dener.
 
-## MCU kodu
+## Kart kodu
 
-Uygulama [`app.hpp`](tamr_firmware/firmware/app.hpp) içindedir. Motorların ve enkoderlerin hangi eklemde
-olduğu, motor sürücülerinin pinleri ve motor sınırları
-[`halzebo.yaml`](tamr_firmware/config/halzebo.yaml) dosyasındadır.
+Bir Arduino sketch'idir: [`tamr_firmware/tamr`](tamr_firmware/tamr). Gazebo'da da gerçek kartta da bu klasör derlenir.
+
+| Dosya | İçinde ne var |
+|---|---|
+| `tamr.ino` | Döngü: komutları alır, motorları sürer, ölçümleri yollar |
+| `drive.cpp` | Sürüş denetleyicisi: ivme sınırları, tekerlek başına PI, zaman aşımı, acil durdurma |
+| `encoder.cpp` | Enkoder sayacı: ESP32'de PCNT donanımı, simülasyonda A/B kesmeleri |
+| `imu.cpp` | MPU6050, `Wire` üzerinden |
+| `robot.h` | Pinler, ölçüler, sınırlar |
+
+Simülasyonda karta takılı komponentler, pinleri ve motorun değerleri robotun modelindedir:
+[`gazebo.xacro`](tamr_description/urdf/gazebo.xacro).
 
 ## ESP32-S3'e yüklemek
 
 ```bash
-cd src/tamr/tamr_firmware/esp32
-pio run -e bench -t upload          # motorsuz deneme
-python3 -m pytest test_board.py     # karttaki kodu ölçer, yaklaşık 1 dakika
-pio run -e tamr -t upload           # gerçek robot
+cd src/tamr/tamr_firmware
+pio run -e bench -t upload               # motorsuz deneme
+python3 -m pytest bench/test_board.py    # karttaki kodu ölçer, yaklaşık 1 dakika
+pio run -e tamr -t upload                # gerçek robot
 ```
 
 **`bench`**, motor ve kablo olmadan denemek içindir: kart, sürücünün göreceği PWM ve yön pinlerini
-kendisi okur, enkoder dalgasını enkoder pinlerine kendisi basar. Uygulama ve `Esp32Hal` gerçek robottakiyle
-aynıdır. BOOT düğmesi acil durdurmadır. Pinlerden birine bir şey bağlıysa hiçbirini sürmeden durur.
+kendisi okur, enkoder dalgasını enkoder pinlerine kendisi basar. `imu.cpp` dışında sketch gerçek robottakiyle
+aynıdır; jiroskobu da kart taklit eder. BOOT düğmesi acil durdurmadır. Pinlerden birine bir şey bağlıysa hiçbirini sürmeden durur.
 Yüklüyken robot ROS'tan sürülebilir:
 
 ```bash
 ros2 launch tamr_bringup robot.launch.py port:=/dev/ttyACM0
 ```
 
-**`tamr`** için kablolama ([`pins.hpp`](tamr_firmware/esp32/src/pins.hpp)):
+**`tamr`** için kablolama ([`robot.h`](tamr_firmware/tamr/robot.h)):
 
 | | Sol | Sağ |
 |---|---|---|
@@ -127,10 +136,12 @@ ros2 launch tamr_bringup robot.launch.py port:=/dev/ttyACM0
 | Yön (yüksek: ileri) | GPIO 6 | GPIO 7 |
 | Enkoder A, B | GPIO 15, 16 | GPIO 17, 18 |
 
-Acil durdurma butonu GPIO 8 ile toprak arasına, **normalde kapalı** bağlanır: basınca da kablo kopunca
+MPU6050 kartın I2C pinlerine takılır: SDA GPIO 8, SCL GPIO 9.
+
+Acil durdurma butonu GPIO 10 ile toprak arasına, **normalde kapalı** bağlanır: basınca da kablo kopunca
 da robot durur. Buton takılı değilken robot bu yüzden hiç sürülmez. Pinler 3.3 V'tur; 5 V'luk
 enkoder doğrudan bağlanmaz.
 
-`tamr` programında henüz IMU yoktur, ölçümü hep sıfırdır. IMU eklenene kadar
+IMU okunamazsa kart bunu bildirir, `/diagnostics` hata verir ve `/imu/data_raw` yayınlanmaz. IMU'suz bir robotta
 [`base.yaml`](tamr_base/config/base.yaml) içinde `use_imu: false` yapılmalıdır, yoksa odometri
-robotun döndüğünü görmez.
+hesaplanmaz.

@@ -9,6 +9,41 @@
             <plugin filename="halzebo-system" name="halzebo::System">
                 <config>${mcu_config}</config>
                 <serial>$(arg mcu_port)</serial>
+
+                <!-- Karta takılı komponentler. Pinler tamr_firmware/tamr/robot.h ile aynı olmalıdır.
+                     Gerçek bir robot yok: motor ve enkoder değerleri 7 kg'lık bir robot için makul
+                     varsayımlardır. Motorunkiler redüktörün çıkışında, tam pil gerilimindedir. -->
+                <xacro:macro name="wheel_drive" params="side pwm dir a b">
+                    <component type="HalzeboMotor">
+                        <pwm>${pwm}</pwm>
+                        <dir>${dir}</dir>
+                        <joint>wheel_${side}_joint</joint>
+                        <stall_torque>2.0</stall_torque>    <!-- Nm, dururken -->
+                        <no_load_speed>20.0</no_load_speed> <!-- rad/s, yüksüz (yerde 1.4 m/s) -->
+                        <max_torque>1.5</max_torque>        <!-- Nm, sürücünün akım sınırı -->
+                    </component>
+                    <component type="HalzeboEncoder">
+                        <a>${a}</a>
+                        <b>${b}</b>
+                        <joint>wheel_${side}_joint</joint>
+                        <ticks_per_rev>40000</ticks_per_rev>
+                    </component>
+                </xacro:macro>
+                <xacro:wheel_drive side="left" pwm="4" dir="6" a="15" b="16"/>
+                <xacro:wheel_drive side="right" pwm="5" dir="7" a="17" b="18"/>
+
+                <!-- Acil durdurma. Basmak: gz topic -t /tamr/estop -m gz.msgs.Boolean -p 'data: true' -->
+                <component type="HalzeboButton">
+                    <pin>10</pin>
+                    <topic>/tamr/estop</topic>
+                </component>
+
+                <!-- Gazebo sabit eklemli gövdeleri kök gövdede birleştirir, imu_link ayrı durmaz. IMU
+                     dönme ekseninde ve gövdeyle aynı yönde olduğundan ölçüm yine de aynıdır. -->
+                <component type="Mpu6050">
+                    <address>0x68</address>
+                    <link>base_footprint</link>
+                </component>
             </plugin>
         </gazebo>
     </xacro:if>

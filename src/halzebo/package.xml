@@ -3,7 +3,7 @@
 <package format="3">
   <name>halzebo</name>
   <version>0.0.0</version>
-  <description>MCU uygulama kodunu bir HAL üzerinden Gazebo'da çalıştıran sistem eklentisi (deneysel).</description>
+  <description>Kart kodunu ve karta takılı komponentleri Gazebo'da çalıştıran sistem eklentisi (deneysel).</description>
   <maintainer email="merenbasol@gmail.com">meren</maintainer>
   <license>TODO: License declaration</license>
 

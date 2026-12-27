@@ -9,11 +9,8 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <map>
 #include <stdexcept>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include <gtest/gtest.h>
 #include <gz/sim/EntityComponentManager.hh>
@@ -38,7 +35,7 @@ public:
         }
     }
 
-    /// Eklenti gibi: yükler, kablolamayı denetletir, ilk adımda init ve step çağırır
+    /// Eklenti gibi: yükler, komponentleri takar, ilk adımda init ve step çağırır
     void start(const char* sketch)
     {
         ASSERT_FALSE(dlopen(sketch, RTLD_LAZY | RTLD_NOLOAD)) << "önceki sketch bellekte kalmış";
@@ -58,8 +55,7 @@ public:
              part = part->GetNextElement("component")) {
             app_.add_component(part->Get<std::string>("type").c_str(), part.get(), 0, &ecm_);
         }
-        app_.check_wiring();
-        app_.update(&ecm_, 0);
+        app_.finish_components();
         app_.update_components(&ecm_);
         app_.init();
         app_.step();
@@ -71,7 +67,6 @@ public:
             time_us += kPeriodUs;
             each();
             app_.update_components(&ecm_);
-            app_.update(&ecm_, 0);
             app_.step();
         }
     }
@@ -97,14 +92,7 @@ public:
     }
 
     std::string components;  ///< Model dosyasındaki <component> elemanları
-    std::map<int, int> uses{{9, HALZEBO_PIN_PWM}, {8, HALZEBO_PIN_OUTPUT},
-                            {13, HALZEBO_PIN_OUTPUT}, {7, HALZEBO_PIN_INPUT}};
-    std::vector<std::pair<int, int>> encoder_pins{{2, 3}};
     std::uint32_t time_us = 0;
-    std::int32_t ticks = 0;
-    bool button = false;
-    std::vector<float> duties;
-    std::vector<std::pair<std::uint32_t, bool>> led;  ///< Yazıldığı an ve seviye
     std::string to_sketch;
     std::string written;
 
@@ -114,22 +102,6 @@ private:
         halzebo_host_t host{};
         host.context = this;
         host.period_us = kPeriodUs;
-        host.pwm_write = [](void* self, std::uint8_t channel, float duty) {
-            EXPECT_EQ(channel, 9);
-            static_cast<FakePlugin*>(self)->duties.push_back(duty);
-        };
-        host.gpio_write = [](void* self, std::uint8_t pin, bool level) {
-            EXPECT_EQ(pin, 13);
-            auto& plugin = *static_cast<FakePlugin*>(self);
-            plugin.led.emplace_back(plugin.time_us, level);
-        };
-        host.gpio_read = [](void* self, std::uint8_t pin) {
-            EXPECT_EQ(pin, 7);
-            return static_cast<FakePlugin*>(self)->button;
-        };
-        host.encoder_ticks = [](void* self, std::uint8_t) {
-            return static_cast<FakePlugin*>(self)->ticks;
-        };
         host.time_us = [](void* self) { return static_cast<FakePlugin*>(self)->time_us; };
         host.serial_read = [](void* self, std::uint8_t* data, std::size_t size) {
             auto& bytes = static_cast<FakePlugin*>(self)->to_sketch;
@@ -141,20 +113,6 @@ private:
         host.serial_write = [](void* self, const std::uint8_t* data, std::size_t size) {
             static_cast<FakePlugin*>(self)->written.append(data, data + size);
             return size;
-        };
-        host.pin_uses = [](void* self, std::uint8_t pin) {
-            const auto& uses = static_cast<FakePlugin*>(self)->uses;
-            const auto found = uses.find(pin);
-            return static_cast<std::uint8_t>(found == uses.end() ? 0 : found->second);
-        };
-        host.encoder_pins = [](void* self, std::uint8_t id, std::uint8_t* a, std::uint8_t* b) {
-            const auto& pins = static_cast<FakePlugin*>(self)->encoder_pins;
-            if (id >= pins.size()) {
-                return false;
-            }
-            *a = static_cast<std::uint8_t>(pins[id].first);
-            *b = static_cast<std::uint8_t>(pins[id].second);
-            return true;
         };
         return host;
     }

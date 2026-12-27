@@ -34,6 +34,7 @@ class FakeMcu:
         self.port = os.ttyname(self.edge)
         self.time_us = 0
         self.angles = [0.0, 0.0]
+        self.flags = 0
 
     def step(self, linear=0.0, angular=0.0):
         turn = angular * WHEEL_SEPARATION / 2.0
@@ -44,7 +45,7 @@ class FakeMcu:
         os.write(self.fd, frame(0x10, struct.pack(
             "<I2i2f3f3f", self.time_us, *ticks, *speeds, 0.0, 0.0, angular, 0.0, 0.0, 9.8)))
         if self.time_us % 200000 == 0:
-            os.write(self.fd, frame(0x11, struct.pack("<BBH", 1, 0, 0)))
+            os.write(self.fd, frame(0x11, struct.pack("<BBH", 2, self.flags, 0)))
 
     def restart(self):
         self.time_us = 0
@@ -117,6 +118,18 @@ def test_publishes_measurements_and_computes_odometry(robot):
     assert joints.name == ["wheel_left_joint", "wheel_right_joint"]
     assert list(joints.position) == pytest.approx(mcu.angles, abs=0.01)
     assert last["imu/data_raw"].linear_acceleration.z == pytest.approx(9.8, abs=0.01)
+
+
+def test_does_not_publish_the_imu_when_the_mcu_cannot_read_it(robot):
+    mcu, _, last, drive = robot
+    mcu.flags = 4  # STATUS_IMU_MISSING
+    drive(0.5)
+    last.clear()
+    drive(0.3)
+    assert "joint_states" in last and "imu/data_raw" not in last
+    mcu.flags = 0
+    drive(0.5)
+    assert "imu/data_raw" in last
 
 
 def test_sends_cmd_vel_to_the_mcu(robot):

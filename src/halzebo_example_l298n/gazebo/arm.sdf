@@ -112,6 +112,16 @@
           <stall_torque>2.0</stall_torque>     <!-- Nm, dururken -->
           <no_load_speed>6.0</no_load_speed>   <!-- rad/s, yüksüz -->
         </component>
+        <component type="HalzeboEncoder">
+          <a>2</a>
+          <b>3</b>
+          <joint>arm_joint</joint>
+          <ticks_per_rev>4000</ticks_per_rev>
+        </component>
+        <component type="HalzeboLed">
+          <pin>13</pin>
+          <visual>led</visual>
+        </component>
       </plugin>
     </model>
   </world>

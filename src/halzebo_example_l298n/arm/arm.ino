@@ -1,7 +1,7 @@
 // L298N ile sürülen kolu 1 ile -1 radyan arasında götürüp getirir, hedefteyken LED'i yakar.
 // Gazebo'da da gerçek kartta da bu dosya, değişmeden derlenir.
 
-// Kartın pinleri. Simülasyonda sürücü gazebo/arm.sdf'te, enkoder ve LED gazebo/halzebo.yaml'da takılır
+// Kartın pinleri. Simülasyonda bunların neye bağlı olduğu gazebo/arm.sdf'tedir
 const int ENA = 7;
 const int IN1 = 5;  // IN1 ve IN2'ye PWM verilir; Uno'da PWM 3, 5, 6, 9, 10 ve 11'dedir
 const int IN2 = 6;

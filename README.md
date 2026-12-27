@@ -267,86 +267,10 @@ Kod bunu bilmez: `Wire`, `SPI` ya da çipin hazır kitaplığıyla, gerçek çip
 Sıfırlama biti gibi özel yazmaçlar, yazmacı olmayan çipler ve I2C'li motor için:
 [nasil-calisir.md, 6. bölüm](docs/nasil-calisir.md#6-i2c-ve-spi-komponenti-nasıl-yazılır).
 
-## Arduino'suz yol: `hal.hpp`
-
-Halzebo'nun Arduino'dan önceki arayüzüdür. [`tamr`](src/tamr) hâlâ bunu kullanır; Arduino'ya taşınınca kalkacak.
-Yeni projede kullanmayın.
-
-Uygulama `App<Board>` şablonudur ve donanıma yalnızca `board_.hal` ile erişir
-([`hal.hpp`](src/halzebo/include/halzebo/hal.hpp)):
-
-| İşlev | Simülasyonda (`halzebo.yaml`) | ESP32-S3'te (`Esp32Hal`) |
-|---|---|---|
-| `pwm_write(kanal, oran)` | `motors` altındaki `pwm` | `.pwm` |
-| `gpio_write(pin, seviye)` | motorun `dir`'i ya da `outputs` | `.gpio` içinde `output(...)` |
-| `gpio_read(pin)` | `inputs` | `.gpio` içinde `input(...)`, `input_pullup(...)`, `input_pulldown(...)` |
-| `encoder_ticks(numara)` | `encoders`, listedeki sırayla | `.encoders` |
-| `time_us()` | simülasyon saati | kartın saati |
-| `serial_read`, `serial_write` | `<serial>` yolundaki sanal port | kartın USB'si |
-
-Bu yolda `<component>` kullanılamaz, kablolamanın tamamı `halzebo.yaml`'dadır:
-
-```yaml
-app: libmy_robot.so
-period_us: 10000
-motors:
-  - joint: wheel_joint
-    driver: {type: pwm_dir, pwm: 0, dir: 0}
-    stall_torque: 2.0          # alanlar HalzeboMotor'unkilerdir
-    no_load_speed: 6.0
-    max_torque: 1.5
-encoders:
-  - {joint: wheel_joint, ticks_per_rev: 4000}
-inputs:
-  - {pin: 4, joint: lift_joint, above: 0.30}   # tersi: below
-  - {pin: 5, topic: /robot/estop}
-outputs:
-  - {pin: 13, visual: led}
-  - {pin: 12, topic: /relay}
-```
-
-Kartta numara, pinin listedeki sırasıdır:
-
-```cpp
-struct Board {
-    halzebo::Esp32Hal hal{{
-        .pwm = {4, 5},
-        .gpio = {halzebo::output(6), halzebo::output(7), halzebo::input_pullup(8)},
-        .encoders = {{15, 16}, {17, 18}},
-    }};
-};
-```
-
-Hangi kartın kullanılacağını giriş dosyası seçer: Gazebo için `HALZEBO_APP(App, halzebo::GazeboBoard)`, ESP32
-için `halzebo::run_app(app, 10)`. Başka bir kart için `halzebo::Hal`'den türeyen kendi sınıfınızı yazarsınız;
-[`esp32_hal.cpp`](src/halzebo/esp32/halzebo/esp32_hal.cpp) örnektir.
-
-Kendi sensörünüz Halzebo değişmeden eklenir. Gazebo'dan okuyan bir sınıf yazıp karta koyarsınız. IMU hazırdır,
-[`gazebo_imu.hpp`](src/halzebo/include/halzebo/gazebo_imu.hpp) kendi sınıfınız için de örnektir:
-
-```cpp
-struct MyGazeboBoard : halzebo::GazeboBoard {
-    using GazeboBoard::GazeboBoard;
-    halzebo::GazeboImu imu{"imu_link"};
-
-    // Her step()'ten hemen önce çağrılır
-    void update(gz::sim::EntityComponentManager& ecm, const gz::sim::Model& model)
-    {
-        imu.update(ecm, model);
-    }
-};
-HALZEBO_APP(MyApp, MyGazeboBoard)
-
-struct MyEspBoard { halzebo::Esp32Hal hal{kPins}; Mpu6050 imu; };   // gerçek kartta: read() aynı ImuSample'ı döndürür
-```
-
-Uygulama ikisinde de `board_.imu.read()` yazar. İşlev bir kartta eksikse o kart derlenmez; birimleri
-ise derleyici denetleyemez, `ImuSample` gibi ortak bir yapıda belirtin.
-
 ## Büyük örnek: tamr
 
 [`src/tamr`](src/tamr) bütün bir robottur: iki tahrik tekerlekli, lidarlı, kameralı ve
-IMU'lu bir AMR. MCU kodu şimdilik `hal.hpp` ile yazılıdır, seri porttan ROS 2 ile konuşur; üstünde odometri, SLAM ve Nav2 çalışır.
+IMU'lu bir AMR. Kart kodu [`tamr.ino`](src/tamr/tamr_firmware/tamr/tamr.ino) bir Arduino sketch'idir, seri porttan ROS 2 ile konuşur; üstünde odometri, SLAM ve Nav2 çalışır.
 
 ```bash
 rosdep install --from-paths src --ignore-src -y

@@ -70,7 +70,7 @@ function(halzebo_add_sketch name folder)
   target_include_directories(${name} PRIVATE "${dir}/core" "${folder}")
   target_include_directories(${name} SYSTEM PRIVATE
     "${api}" "${api}/api/deprecated" "${api}/api/deprecated-avr-comp" ${library_dirs})
-  target_link_libraries(${name} PRIVATE halzebo::hal)
+  target_link_libraries(${name} PRIVATE halzebo::headers)
   if(ARG_DEVICES)
     target_link_libraries(${name} PRIVATE gz-sim8::gz-sim8)
   endif()
@@ -78,6 +78,9 @@ function(halzebo_add_sketch name folder)
   # Karşılığı olmayan bir Arduino işlevi, simülasyon açılırken değil derlenirken belli olsun
   target_link_options(${name} PRIVATE -Wl,--no-undefined)
   target_compile_options(${name} PRIVATE -g)
+  # Gazebo başlıklarının GCC'ye özgü tekil (unique) simgeleri .so'yu bellekte sabitler; dünya
+  # sıfırlanınca kod kapanıp yeniden yüklenebilmeli
+  target_compile_options(${name} PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
   # Adlar .so içinde kalsın: iki uygulamanın aynı adlı işlevleri karışmasın
   set_target_properties(${name} PROPERTIES
     C_VISIBILITY_PRESET hidden

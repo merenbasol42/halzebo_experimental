@@ -1,7 +1,7 @@
-"""Gerçek ESP32-S3'te çalışan MCU kodunu, `bench` programındaki sanal tekerleklerle dener.
+"""Gerçek ESP32-S3'te çalışan kart kodunu, `bench` programındaki sanal tekerleklerle dener.
 
     pio run -e bench -t upload
-    python3 -m pytest test_board.py            # port başkaysa: PORT=/dev/ttyACM1
+    python3 -m pytest bench/test_board.py      # port başkaysa: PORT=/dev/ttyACM1
 
 Kart USB'den başka bir yere bağlı olmamalıdır. colcon test bunu çalıştırmaz: donanım ister.
 """
@@ -102,7 +102,7 @@ def test_reports_at_a_steady_50_hz(board):
     assert len(states) == pytest.approx(250, abs=5)
     assert min(gaps) > 19.0 and max(gaps) < 21.0
     assert len(statuses) == pytest.approx(25, abs=2)
-    assert {status[0] for status in statuses} == {1}
+    assert {status[0] for status in statuses} == {2}  # PROTOCOL_VERSION
     assert statuses[-1][1] == 0
     assert board.bad == 0
 

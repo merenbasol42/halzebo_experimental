@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-    <!-- Gövdenin içinde, dönme ekseninde. MCU'ya bağlıdır; simülasyonda onu MCU yazılımının
-         kartı ölçer (tamr_firmware/firmware/gazebo_main.cpp), Gazebo'nun IMU'su kullanılmaz. -->
+    <!-- Gövdenin içinde, dönme ekseninde. Karta I2C ile bağlı bir MPU6050'dir; simülasyondaki
+         karşılığı gazebo.xacro'da takılır, Gazebo'nun IMU'su kullanılmaz. -->
     <link name="imu_link"/>
     <joint name="chassis_to_imu" type="fixed">
         <parent link="chassis"/>

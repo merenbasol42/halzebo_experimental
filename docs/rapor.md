@@ -1,6 +1,7 @@
 # Halzebo: mimari ve değerlendirme raporu
 
-27 Aralık 2026, `9185e82` sürümü. Bu rapor Halzebo'nun nasıl çalıştığını anlatır ve iki soruyu yanıtlar: bir
+27 Aralık 2026, `9185e82` sürümü; anlattığı `hal.hpp` yolu sonradan silindi, bugünkü yapı
+[`nasil-calisir.md`](nasil-calisir.md)'dedir. Bu rapor Halzebo'nun nasıl çalıştığını anlatır ve iki soruyu yanıtlar: bir
 robot geliştiricisi bunu neden kullansın, proje yapılmaya değer mi?
 
 ## Kısa cevap
@@ -41,12 +42,12 @@ robotta gerçek çip vardır. Uygulama dosyası ikisinde de aynıdır, içinde `
 
 | Parça | Görevi | Dosya |
 |---|---|---|
-| HAL | Uygulamanın gördüğü yedi işlev | [`hal.hpp`](../src/halzebo/include/halzebo/hal.hpp) |
+| HAL | Uygulamanın gördüğü yedi işlev | `hal.hpp` |
 | Eklenti | MCU kodunu yükler, simülasyon saatiyle çalıştırır, eklemlere bağlar | [`System.cc`](../src/halzebo/src/System.cc) |
-| Motor modeli | PWM oranını ve hızı torka çevirir | [`Motor.hh`](../src/halzebo/src/Motor.hh) |
+| Motor modeli | PWM oranını ve hızı torka çevirir | `Motor.hh` |
 | Yapılandırma | Hangi motor ve sensör hangi numarada | [`Config.cc`](../src/halzebo/src/Config.cc) |
 | Sanal seri port | Bilgisayardaki yazılımın bağlandığı `/tmp/...` portu | [`SerialPort.cc`](../src/halzebo/src/SerialPort.cc) |
-| ESP32 karşılığı | Aynı yedi işlev, gerçek çipte | [`esp32_hal.cpp`](../src/halzebo/esp32/halzebo/esp32_hal.cpp) |
+| ESP32 karşılığı | Aynı yedi işlev, gerçek çipte | `esp32_hal.cpp` |
 
 Halzebo'nun tamamı yaklaşık 1500 satırdır, testleri 600 satır.
 

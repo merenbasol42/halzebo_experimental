@@ -1,5 +1,5 @@
 # tamr'ın tabanı: MCU sürücüsü ve odometri. Ölçüler ve enkoder tamr_description/urdf/base.xacro
-# ve tamr_firmware/firmware/robot.h ile aynı olmalıdır (tamr_gazebo'nun testi denetler).
+# ve tamr_firmware/tamr/robot.h ile aynı olmalıdır (tamr_gazebo'nun testi denetler).
 
 base_driver:
   ros__parameters:

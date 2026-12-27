@@ -20,13 +20,12 @@ public:
 
     void init() const { app_.init(); }
     void step() const { app_.step(); }
-    void update(void* ecm, std::uint64_t model) const { app_.update(ecm, model); }
     void add_component(
         const std::string& type, const void* sdf, std::uint64_t model, void* ecm) const
     {
         app_.add_component(type.c_str(), sdf, model, ecm);
     }
-    void check_wiring() const { app_.check_wiring(); }
+    void finish_components() const { app_.finish_components(); }
     void update_components(void* ecm) const { app_.update_components(ecm); }
 
 private:

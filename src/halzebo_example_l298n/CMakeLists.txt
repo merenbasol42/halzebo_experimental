@@ -7,15 +7,16 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(ament_cmake REQUIRED)
 find_package(halzebo_arduino REQUIRED)
+find_package(halzebo_components REQUIRED)
 
 # lib<proje adı>.so olur; gazebo/halzebo.yaml'daki `app` bu addır
 # DEVICES yalnızca simülasyonda derlenir, gerçek karta gitmez
-halzebo_add_sketch(${PROJECT_NAME} arm DEVICES gazebo/l298n.cpp)
+halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS} gazebo/l298n.cpp)
 install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION lib)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
-  halzebo_add_sketch(${PROJECT_NAME}_coast test/coast DEVICES gazebo/l298n.cpp)
+  halzebo_add_sketch(${PROJECT_NAME}_coast test/coast DEVICES ${HALZEBO_COMPONENTS} gazebo/l298n.cpp)
   ament_add_pytest_test(test_l298n test/test_l298n.py
     TIMEOUT 60
     ENV GZ_PARTITION=${PROJECT_NAME}_test GZ_IP=127.0.0.1

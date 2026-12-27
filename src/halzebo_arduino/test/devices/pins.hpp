@@ -1,4 +1,4 @@
-/// test_components.cc'nin komponentleriyle paylaştığı kayıt
+/// test_core.cc'nin ve test_components.cc'nin komponentlerle paylaştığı kayıt
 
 #pragma once
 
@@ -12,5 +12,6 @@ struct Record {
     int second_reader = 0;       ///< Aynı STEP pinine takılı ikinci komponentin gördükleri
     double duty = 0.0;           ///< Son update() anında PWM pini
     std::uint64_t time_us = 0;   ///< Son update() anında kartın saati
+    bool button = false;         ///< Button'ın pine vereceği seviye
     int ticks_to_send = 0;       ///< Enkoder sonraki update()'te bu kadar tik döner
 };

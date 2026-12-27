@@ -12,8 +12,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <stdexcept>
-#include <string>
 
 #include "Arduino.h"
 #include "halzebo/board.hpp"
@@ -51,21 +49,9 @@ struct Interrupt {
     PinStatus mode = CHANGE;
 };
 
-struct Encoder {
-    std::uint8_t a;
-    std::uint8_t b;
-    std::int32_t ticks;
-};
-
 Interrupt handlers[256];
-// Enkoder uçlarının, kesmeli girişlerin, digitalWrite yapılan PWM'lerin ve komponentlere takılı
-// pinlerin. Kesme işlevi pinleri buradan, kendi kenarının anındaki hâliyle okur
+// Kesme işlevi pinleri buradan, kendi kenarının anındaki hâliyle okur
 bool levels[256];
-bool is_encoder_pin[256];
-Encoder encoders[128];  // Her biri iki pin ister
-std::uint8_t encoder_count = 0;
-
-bool wired_as(pin_size_t pin, int use) { return host.pin_uses(host.context, pin) & use; }
 
 void change(std::uint8_t pin, bool level)
 {
@@ -84,32 +70,11 @@ void change(std::uint8_t pin, bool level)
     }
 }
 
-/// Son adımdan beri olan kenarları sırasıyla verir. Enkoderin her tiki bir uçta bir kenardır.
+/// Komponentlerin son adımdan beri yazdığı kenarları sırasıyla verir.
 void deliver_interrupts()
 {
     in_interrupt = true;
-    for (std::uint8_t id = 0; id < encoder_count; ++id) {
-        Encoder& encoder = encoders[id];
-        const std::int32_t now = host.encoder_ticks(host.context, id);
-        while (encoder.ticks != now) {
-            // Fark uint32 ile alınır: sayaç başa sarabilir
-            const bool forward = static_cast<std::int32_t>(
-                static_cast<std::uint32_t>(now) - static_cast<std::uint32_t>(encoder.ticks)) > 0;
-            encoder.ticks = static_cast<std::int32_t>(
-                static_cast<std::uint32_t>(encoder.ticks) + (forward ? 1u : -1u));
-            const bool same = levels[encoder.a] == levels[encoder.b];
-            const std::uint8_t pin = same == forward ? encoder.a : encoder.b;
-            change(pin, !levels[pin]);
-        }
-    }
     halzebo::board::deliver(change);
-    for (int pin = 0; pin < 256; ++pin) {
-        const auto number = static_cast<std::uint8_t>(pin);
-        if ((handlers[pin].function || handlers[pin].function_with_param) &&
-            wired_as(number, HALZEBO_PIN_INPUT)) {
-            change(number, host.gpio_read(host.context, number));
-        }
-    }
     in_interrupt = false;
 }
 
@@ -157,9 +122,6 @@ void resume_sketch()
 void init_board()
 {
     host_us = host.time_us(host.context);
-    for (std::uint8_t id = 0; id < encoder_count; ++id) {
-        encoders[id].ticks = host.encoder_ticks(host.context, id);
-    }
     // Açılıştaki seviyeler kenar sayılmaz
     halzebo::board::deliver([](std::uint8_t pin, bool level) { levels[pin] = level; });
     running = true;
@@ -171,50 +133,13 @@ void init_board()
     resume_sketch();
 }
 
-/// Arduino'da pin numarası tektir: aynı numara iki işte olamaz, enkoder de pinsiz okunamaz.
-/// Hata iletisini eklenti yazar ve uygulamayı başlatmaz.
-void check_wiring()
-{
-    std::uint8_t a = 0;
-    std::uint8_t b = 0;
-    encoder_count = 0;
-    while (encoder_count < 128 && host.encoder_pins(host.context, encoder_count, &a, &b)) {
-        if (a == b) {
-            throw std::runtime_error(
-                "encoders: Arduino kodu enkoderi pinlerinden okur; 'a' ve 'b' yazılmalı");
-        }
-        is_encoder_pin[a] = is_encoder_pin[b] = true;
-        encoders[encoder_count++] = {a, b, 0};
-    }
-    for (int pin = 0; pin < 256; ++pin) {
-        const int uses = host.pin_uses(host.context, static_cast<std::uint8_t>(pin));
-        if ((uses & HALZEBO_PIN_PWM) && (uses != HALZEBO_PIN_PWM || is_encoder_pin[pin])) {
-            throw std::runtime_error("pin " + std::to_string(pin) +
-                                     " hem motorun 'pwm'i hem başka bir iş için yazılmış; "
-                                     "Arduino kodunda numaralar kartın pinleridir");
-        }
-        if (halzebo::board::connected(static_cast<std::uint8_t>(pin)) &&
-            (uses || is_encoder_pin[pin])) {
-            throw std::runtime_error("pin " + std::to_string(pin) +
-                                     " hem halzebo.yaml'da hem bir <component>'te kullanılıyor; "
-                                     "birinden silin");
-        }
-    }
-}
-
 }  // namespace
 
 extern "C" __attribute__((visibility("default"))) halzebo_app_t HALZEBO_BIND(
     const halzebo_host_t* table)
 {
     host = *table;
-    return {init_board, resume_sketch,
-            [](void*, std::uint64_t) {},  // Sensörler de komponenttir, update_components işletir
-            halzebo::add_component,
-            [] {
-                halzebo::finish_components();
-                check_wiring();
-            },
+    return {init_board, resume_sketch, halzebo::add_component, halzebo::finish_components,
             halzebo::update_components};
 }
 
@@ -247,10 +172,25 @@ void yield() { spend(kCallUs); }
 
 // Pinler
 
-void pinMode(pin_size_t, PinMode) {}  // Yönü halzebo.yaml ve komponentler belirler
+void pinMode(pin_size_t, PinMode) {}  // Pinin yönünü ona takılı komponent belirler
+
+/// Bir komponente takılı mı? Değilse pin başına bir kez uyarır: yanlış numara sessiz kalmasın
+static bool connected(pin_size_t pin)
+{
+    if (halzebo::board::connected(pin)) {
+        return true;
+    }
+    static bool reported[256];
+    if (!reported[pin]) {
+        reported[pin] = true;
+        std::fprintf(stderr, "[halzebo] pin %d: kod kullanıyor, ama pine takılı bir komponent yok; "
+                     "model dosyasına <component> ekleyin.\n", pin);
+    }
+    return false;
+}
 
 /// Kodun, komponente takılı pine yazması
-static void drive_component(pin_size_t pin, double duty)
+static void drive(pin_size_t pin, double duty)
 {
     levels[pin] = duty >= 0.5;
     halzebo::board::set(pin, duty);
@@ -258,18 +198,9 @@ static void drive_component(pin_size_t pin, double duty)
 
 void digitalWrite(pin_size_t pin, PinStatus status)
 {
-    if (!running || wired_as(pin, HALZEBO_PIN_INPUT) || is_encoder_pin[pin]) {
-        return;  // Girişe yazmak AVR'de iç direnci açar; simülasyonda direnç yoktur
-    }
-    if (halzebo::board::connected(pin)) {
-        if (!halzebo::board::driven(pin)) {
-            drive_component(pin, status != LOW ? 1.0 : 0.0);
-        }
-    } else if (wired_as(pin, HALZEBO_PIN_PWM)) {
-        levels[pin] = status != LOW;
-        host.pwm_write(host.context, pin, status != LOW ? 1.0f : 0.0f);
-    } else {
-        host.gpio_write(host.context, pin, status != LOW);
+    // Girişe yazmak AVR'de iç direnci açar; simülasyonda direnç yoktur
+    if (running && connected(pin) && !halzebo::board::driven(pin)) {
+        drive(pin, status != LOW ? 1.0 : 0.0);
     }
 }
 
@@ -279,35 +210,26 @@ PinStatus digitalRead(pin_size_t pin)
         return LOW;
     }
     spend(kCallUs);
-    if (halzebo::board::connected(pin)) {
-        return (in_interrupt ? levels[pin] : halzebo::board::level(pin)) ? HIGH : LOW;
+    if (!connected(pin)) {
+        return LOW;
     }
-    const bool level = is_encoder_pin[pin] || wired_as(pin, HALZEBO_PIN_PWM)
-                           ? levels[pin]
-                           : host.gpio_read(host.context, pin);
-    return level ? HIGH : LOW;
+    return (in_interrupt ? levels[pin] : halzebo::board::level(pin)) ? HIGH : LOW;
 }
 
 void analogWrite(pin_size_t pin, int value)
 {
-    if (!running) {
+    if (!running || !connected(pin)) {
         return;
     }
-    if (halzebo::board::driven(pin)) {
-        static bool reported[256];
-        if (!reported[pin]) {
-            reported[pin] = true;
-            std::fprintf(stderr, "[halzebo] pin %d: kod analogWrite çağırdı, ama bu pini bir "
-                         "komponent sürüyor.\n", pin);
-        }
-    } else if (halzebo::board::connected(pin)) {
-        drive_component(pin, constrain(value, 0, 255) / 255.0);
-    } else if (wired_as(pin, HALZEBO_PIN_OUTPUT)) {
-        // PWM'i olmayan pinde AVR de böyle yapar
-        host.gpio_write(host.context, pin, value >= 128);
-    } else {
-        levels[pin] = value >= 128;
-        host.pwm_write(host.context, pin, static_cast<float>(value) / 255.0f);
+    if (!halzebo::board::driven(pin)) {
+        drive(pin, constrain(value, 0, 255) / 255.0);
+        return;
+    }
+    static bool reported[256];
+    if (!reported[pin]) {
+        reported[pin] = true;
+        std::fprintf(stderr, "[halzebo] pin %d: kod analogWrite çağırdı, ama bu pini bir "
+                     "komponent sürüyor.\n", pin);
     }
 }
 
@@ -318,9 +240,6 @@ void noInterrupts() { interrupts_on = false; }  // O sırada olanlar kaybolmaz, 
 
 void attachInterrupt(pin_size_t pin, voidFuncPtr function, PinStatus mode)
 {
-    if (running && wired_as(pin, HALZEBO_PIN_INPUT)) {
-        levels[pin] = host.gpio_read(host.context, pin);
-    }
     handlers[pin] = {function, nullptr, nullptr, mode};
 }
 

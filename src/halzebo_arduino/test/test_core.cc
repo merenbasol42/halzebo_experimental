@@ -1,14 +1,11 @@
 /// Pinler, saat, kesmeler ve seri port.
 
-#include <algorithm>
 #include <cstdint>
-#include <stdexcept>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include <gtest/gtest.h>
 
+#include "devices/pins.hpp"
 #include "fake_plugin.hpp"
 
 namespace {
@@ -22,133 +19,94 @@ TEST(Sketch, StartsAndCanBeLoadedAgain)
     }
 }
 
-TEST(Sketch, MayBeAPlatformIoSourceFolder)
+TEST(Sketch, MayBeAPlatformIoSourceFolderAndReportsAnUnconnectedPinOnce)
 {
     FakePlugin plugin;
-    ASSERT_NO_FATAL_FAILURE(plugin.start(TEST_CPP_SKETCH));
+    testing::internal::CaptureStderr();
+    plugin.start(TEST_CPP_SKETCH);
     plugin.run(120);
-    ASSERT_EQ(plugin.led.size(), 3u);
-    EXPECT_TRUE(plugin.led[0].second);
-    EXPECT_FALSE(plugin.led[1].second);
-    EXPECT_TRUE(plugin.led[2].second);
+    const std::string output = testing::internal::GetCapturedStderr();
+    EXPECT_NE(output.find("pin 13: kod kullanıyor, ama pine takılı bir komponent yok"),
+              std::string::npos)
+        << output;
+    EXPECT_EQ(output.find("[halzebo]"), output.rfind("[halzebo]")) << output;
 }
 
-TEST(Sketch, WaitingLetsTheSimulationRun)
-{
+/// Kartında LED (13), motor PWM'i (9), enkoder ve buton takılı bench.ino
+class Bench : public testing::Test {
+protected:
+    void SetUp() override
+    {
+        plugin.components = R"(
+            <component type="Recorder"><step>13</step><pwm>9</pwm></component>
+            <component type="Encoder"><a>2</a><b>3</b></component>
+            <component type="Button"><pin>7</pin></component>)";
+        ASSERT_NO_FATAL_FAILURE(plugin.start(TEST_SKETCH));
+        record = &plugin.exported<Record>("record");
+    }
+
     FakePlugin plugin;
-    plugin.start(TEST_SKETCH);
+    Record* record = nullptr;
+};
+
+TEST_F(Bench, WaitingLetsTheSimulationRun)
+{
     EXPECT_EQ(plugin.ask('d', 60), "sure 50\r\n");
-    ASSERT_EQ(plugin.led.size(), 2u);
-    EXPECT_TRUE(plugin.led[0].second);
-    EXPECT_FALSE(plugin.led[1].second);
-    EXPECT_EQ(plugin.led[1].first - plugin.led[0].first, 20000u);
+    const auto& led = record->steps;
+    ASSERT_EQ(led.size(), 2u);
+    EXPECT_TRUE(led[0].level());
+    EXPECT_FALSE(led[1].level());
+    EXPECT_EQ(led[1].time_us - led[0].time_us, 20000u);
 }
 
-TEST(Sketch, TimeMovesWithinAStep)
-{
-    FakePlugin plugin;
-    plugin.start(TEST_SKETCH);
-    EXPECT_EQ(plugin.ask('m', 2), "mikro 1\r\n");
-}
+TEST_F(Bench, TimeMovesWithinAStep) { EXPECT_EQ(plugin.ask('m', 2), "mikro 1\r\n"); }
 
-TEST(Sketch, EncoderEdgesReachTheInterrupts)
+TEST_F(Bench, EncoderEdgesReachTheInterrupts)
 {
-    FakePlugin plugin;
-    plugin.ticks = -1234;  // Açılıştaki konum sayılmaz
-    plugin.start(TEST_SKETCH);
     EXPECT_EQ(plugin.ask('e', 5), "tik 0\r\n");
-    plugin.run(10, [&] { plugin.ticks += 37; });
+    plugin.run(10, [&] { record->ticks_to_send = 37; });
     EXPECT_EQ(plugin.ask('e', 5), "tik 370\r\n");
-    plugin.run(100, [&] { plugin.ticks -= 5; });
+    plugin.run(100, [&] { record->ticks_to_send = -5; });
     EXPECT_EQ(plugin.ask('e', 5), "tik -130\r\n");
 }
 
-TEST(Sketch, EncoderCounterMayWrap)
+TEST_F(Bench, DisabledInterruptsArriveLater)
 {
-    FakePlugin plugin;
-    plugin.ticks = INT32_MAX - 2;
-    plugin.start(TEST_SKETCH);
-    plugin.ticks = INT32_MIN + 2;
-    EXPECT_EQ(plugin.ask('e', 5), "tik 5\r\n");
-}
-
-TEST(Sketch, DisabledInterruptsArriveLater)
-{
-    FakePlugin plugin;
-    plugin.start(TEST_SKETCH);
     plugin.run(1);
     plugin.to_sketch += 'k';
     plugin.run(1);
-    plugin.ticks = 9;
+    record->ticks_to_send = 9;
     plugin.written.clear();
     plugin.run(20);
     EXPECT_EQ(plugin.written, "kapali 0\r\nacik 9\r\n");
 }
 
-TEST(Sketch, AnInterruptMayReadTheClock)
+TEST_F(Bench, AnInterruptMayReadTheClock)
 {
-    FakePlugin plugin;
-    plugin.start(TEST_SKETCH);
     plugin.run(30);
-    plugin.button = true;
+    record->button = true;
     plugin.run(30);
-    plugin.button = false;  // Yalnızca RISING dinlenir
+    record->button = false;  // Yalnızca RISING dinlenir
     EXPECT_EQ(plugin.ask('b', 5), "buton 31\r\n");
 }
 
-TEST(Sketch, WritesPwmAndPlainPins)
+TEST_F(Bench, WritesPwm)
 {
-    FakePlugin plugin;
-    plugin.start(TEST_SKETCH);
     plugin.ask('p', 10);
-    EXPECT_EQ(plugin.duties, (std::vector<float>{0.2f, 1.0f, 0.0f}));
-    ASSERT_EQ(plugin.led.size(), 1u);
-    EXPECT_TRUE(plugin.led[0].second);
+    ASSERT_EQ(record->pwm.size(), 3u);
+    EXPECT_EQ(record->pwm[0].duty, 0.2);
+    EXPECT_EQ(record->pwm[1].duty, 1.0);
+    EXPECT_EQ(record->pwm[2].duty, 0.0);
 }
 
-TEST(Sketch, SerialIsAsSlowAsItsBaudRate)
+TEST_F(Bench, SerialIsAsSlowAsItsBaudRate)
 {
-    FakePlugin plugin;
-    plugin.start(TEST_SKETCH);
     const std::string answer = plugin.ask('s', 120);
     ASSERT_GT(answer.size(), 100u);
     EXPECT_EQ(answer.substr(0, 100), std::string(100, '.'));
     EXPECT_NEAR(std::stoi(answer.substr(106)), 37, 1) << answer;
 }
 
-/// Kablolama hatasını döndürür
-std::string wiring_error(FakePlugin& plugin)
-{
-    try {
-        plugin.start(TEST_SKETCH);
-    } catch (const std::runtime_error& error) {
-        return error.what();
-    }
-    return "";
-}
-
-TEST(Sketch, SerialWritesZero)
-{
-    FakePlugin plugin;
-    ASSERT_NO_FATAL_FAILURE(plugin.start(TEST_SKETCH));
-    EXPECT_EQ(plugin.ask('z', 5), std::string(1, '\0'));
-}
-
-TEST(Sketch, RejectsImpossibleWiring)
-{
-    {
-        FakePlugin plugin;
-        plugin.encoder_pins = {{0, 0}};  // YAML'da a ve b yok
-        EXPECT_NE(wiring_error(plugin).find("'a' ve 'b' yazılmalı"), std::string::npos);
-    }
-    {
-        FakePlugin plugin;
-        plugin.uses[9] = HALZEBO_PIN_PWM | HALZEBO_PIN_OUTPUT;
-        EXPECT_NE(wiring_error(plugin).find("pin 9"), std::string::npos);
-    }
-    FakePlugin plugin;
-    plugin.encoder_pins = {{2, 9}};
-    EXPECT_NE(wiring_error(plugin).find("pin 9"), std::string::npos);
-}
+TEST_F(Bench, SerialWritesZero) { EXPECT_EQ(plugin.ask('z', 5), std::string(1, '\0')); }
 
 }  // namespace

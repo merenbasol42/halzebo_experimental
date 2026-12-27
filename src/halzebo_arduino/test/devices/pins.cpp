@@ -1,4 +1,4 @@
-/// test_components.cc'nin karta taktığı komponentler.
+/// test_core.cc'nin ve test_components.cc'nin karta taktığı komponentler.
 
 #include "pins.hpp"
 
@@ -84,9 +84,25 @@ private:
     Pin pin_;
 };
 
+class Button : public halzebo::Component {
+public:
+    void configure(const sdf::Element& sdf, const gz::sim::Model&,
+                   gz::sim::EntityComponentManager&) override
+    {
+        pin_.connect(halzebo::required<int>(sdf, "pin"));
+        pin_.write(false);
+    }
+
+    void update(gz::sim::EntityComponentManager&) override { pin_.write(record.button); }
+
+private:
+    Pin pin_;
+};
+
 HALZEBO_COMPONENT(Recorder)
 HALZEBO_COMPONENT(SecondReader)
 HALZEBO_COMPONENT(Encoder)
 HALZEBO_COMPONENT(Switch)
+HALZEBO_COMPONENT(Button)
 
 }  // namespace

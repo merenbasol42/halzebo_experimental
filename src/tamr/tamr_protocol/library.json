@@ -1,0 +1,5 @@
+{
+  "name": "tamr_protocol",
+  "version": "2.0.0",
+  "description": "tamr'ın kartı ile bilgisayarı arasındaki seri port protokolü. PlatformIO bu dosyayla tanır (tamr_firmware/platformio.ini)."
+}

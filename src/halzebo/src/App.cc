@@ -23,7 +23,7 @@ App::App(const std::string& library, const halzebo_host_t& host)
     if (!bind) {
         dlclose(handle_);
         throw std::runtime_error("'" + library + "' bu Halzebo sürümünün uygulaması değil; "
-                                 "HALZEBO_APP içerdiğinden emin olup yeniden derleyin");
+                                 "halzebo_add_sketch ile yeniden derleyin");
     }
     app_ = bind(&host);
 }

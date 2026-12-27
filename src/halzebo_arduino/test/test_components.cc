@@ -20,8 +20,6 @@ class Components : public testing::Test {
 protected:
     void SetUp() override
     {
-        plugin.uses.clear();
-        plugin.encoder_pins.clear();
         plugin.components = kComponents;
         ASSERT_NO_FATAL_FAILURE(plugin.start(TEST_SKETCH));
         record = &plugin.exported<Record>("record");
@@ -117,8 +115,6 @@ std::string error_of(FakePlugin& plugin, const char* sketch)
 std::string error_of(const std::string& components)
 {
     FakePlugin plugin;
-    plugin.uses.clear();
-    plugin.encoder_pins.clear();
     plugin.components = components;
     return error_of(plugin, TEST_FAULTY);
 }
@@ -126,22 +122,6 @@ std::string error_of(const std::string& components)
 std::string faulty(const std::string& fault)
 {
     return "<component type='Faulty'><pin>30</pin><fault>" + fault + "</fault></component>";
-}
-
-TEST(ComponentWiring, RejectsAPinThatIsAlsoInTheYaml)
-{
-    const std::string expected = "hem halzebo.yaml'da hem bir <component>'te";
-    {
-        FakePlugin plugin;
-        plugin.components = kComponents;
-        plugin.uses[4] = HALZEBO_PIN_OUTPUT;
-        EXPECT_NE(error_of(plugin, TEST_SKETCH).find("açılış: pin 4 " + expected),
-                  std::string::npos);
-    }
-    FakePlugin plugin;
-    plugin.components = kComponents;
-    plugin.encoder_pins = {{20, 21}};
-    EXPECT_NE(error_of(plugin, TEST_SKETCH).find("açılış: pin 20 " + expected), std::string::npos);
 }
 
 TEST(ComponentWiring, TheSdfMustBeComplete)
