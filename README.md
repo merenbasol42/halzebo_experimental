@@ -1,14 +1,14 @@
 # Halzebo Experimental
 
-**MCU kodunuzu, robotunuz daha ortada yokken Gazebo'da çalıştırın; sonra aynı dosyayı gerçek karta yükleyin.**
+**Arduino kodunuzu, robotunuz daha ortada yokken Gazebo'da çalıştırın; sonra aynı dosyayı gerçek karta yükleyin.**
 
 Halzebo, mikrodenetleyici (MCU) yazılımını Gazebo simülasyonuna bağlar. Adı HAL (donanım soyutlama
-katmanı) ve Gazebo kelimelerinin birleşiminden gelir.
+katmanı) ve Gazebo kelimelerinin birleşiminden gelir; HAL olarak Arduino'yu kullanır.
 
 > **Durum:** Erken deneme. Bu repo Halzebo'nun geliştirildiği çalışma alanıdır, kendi reposu değildir.
 >
-> - **Çalışıyor:** MCU kodu Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder, IMU ve anahtar okuyor, LED yakıyor, seri porttan haberleşiyor. Aynı kod ESP32-S3'te de çalışıyor, ama şimdilik yalnızca sanal motorlarla denendi.
-> - **Henüz yok:** gerçek motorlarla deneme, ESP32'de IMU, CAN, I2C ve analog giriş, aynı uygulamayı birden çok robotta çalıştırma, bloklayan (`while(1)`, `delay`) MCU kodu.
+> - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder ve anahtar okuyor, LED yakıyor, seri porttan haberleşiyor. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
+> - **Henüz yok:** gerçek motorlarla deneme, `analogRead`, `Servo`, `Wire` (I2C) ve `SPI`, PWM ve yön pinli olandan başka motor sürücüsü, aynı kodu birden çok robotta çalıştırma.
 
 ## 5 dakikada başla
 
@@ -16,53 +16,57 @@ ROS 2 Jazzy ve Gazebo Harmonic gerekir. Repo kökü doğrudan bir colcon çalı�
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-rosdep install --from-paths src/halzebo src/halzebo_example --ignore-src -y
+rosdep install --from-paths src/halzebo src/halzebo_arduino src/halzebo_example --ignore-src -y
 colcon build --symlink-install --packages-up-to halzebo_example
 source install/setup.bash
 gz sim -r src/halzebo_example/gazebo/arm.sdf
 ```
 
 Tek motorlu bir kol 3 saniyede bir 0 ile 1 radyan arasında gidip gelir, hedefe varınca LED yanar.
-Kolu süren, [`app.hpp`](src/halzebo_example/firmware/app.hpp) içindeki MCU kodudur:
+Kolu süren, [`arm.ino`](src/halzebo_example/arm/arm.ino) içindeki Arduino kodudur:
 
 ```cpp
-void step()  // 10 ms'de bir
-{
-    const float target = (board_.hal.time_us() / 3000000u) % 2u == 0u ? 0.0f : 1.0f;
-    const float angle =
-        static_cast<float>(board_.hal.encoder_ticks(kEncoder)) * kRadiansPerTick;
+void loop() {
+  moveTo(1.0);
+  delay(1000);
+  moveTo(0.0);
+  delay(1000);
+}
 
-    drive(kGain * (target - angle));
-    board_.hal.gpio_write(kLed, std::fabs(target - angle) < 0.02f);
-    // ...
+void moveTo(float target) {
+  const unsigned long start = millis();
+  while (millis() - start < 2000) {
+    const float error = target - armAngle();
+    drive(GAIN * error);
+    digitalWrite(LED, fabs(error) < 0.02 ? HIGH : LOW);
+  }
+  // ...
 }
 ```
 
-Hedefi değiştirip `colcon build --symlink-install` ile yeniden derleyin ve Gazebo'yu yeniden açın. MCU'nun
-seri porta yazdıkları için, simülasyon açıkken: `cat /tmp/halzebo-arm`.
+Hedefi değiştirip `colcon build --symlink-install` ile yeniden derleyin ve Gazebo'yu yeniden açın. Kodun
+`Serial`'e yazdıkları için, simülasyon açıkken: `cat /tmp/halzebo-arm`.
 
-### Aynı kodu ESP32-S3'e yüklemek
+### Aynı kodu gerçek karta yüklemek
 
-[PlatformIO](https://platformio.org) ister; ilk derleme ESP-IDF'i indirir (birkaç GB). Kartı, çipin kendi
-USB'sine bağlı olan girişinden takın; bilgisayarda `/dev/ttyACM0` olur.
+`arm/arm.ino`'yu Arduino IDE'de açıp yükleyin ya da [PlatformIO](https://platformio.org) kullanın:
 
 ```bash
-cd src/halzebo_example/esp32
-pio run -t upload -t monitor
+cd src/halzebo_example
+pio run -e esp32s3 -t upload -t monitor   # Uno için: -e uno
 ```
 
-Kartta başka bir şey yokken de çalışır: `hedef 1.00  aci 0.00 rad` gibi satırlar gelir. Bağlantılar
-[`main.cpp`](src/halzebo_example/esp32/src/main.cpp) içindedir:
+ESP32-S3'ü, çipin kendi USB'sine bağlı olan girişinden takın. Kartta başka bir şey yokken de çalışır:
+`hedef 1.00  aci 0.00` gibi satırlar gelir. Pinler `arm.ino`'nun başındadır:
 
-| | GPIO |
+| | Pin |
 |---|---|
-| Motor sürücüsü: PWM (20 kHz), yön | 4, 6 |
-| LED (220-330 Ω dirençle toprağa) | 7 |
-| Enkoder A, B | 15, 16 |
+| Motor sürücüsü: PWM, yön | 9, 8 |
+| LED (220-330 Ω dirençle toprağa) | 13 |
+| Enkoder A, B | 2, 3 |
 
-Pinler 3.3 V'tur; 5 V'luk enkoder doğrudan bağlanmaz. Kartın üstündeki RGB LED düz bir çıkışla yanmaz,
-ayrı bir LED gerekir. **Motoru enkodersiz çalıştırmayın:** açı değişmediği için kol durmadan döner. Kol ilk
-kez ters yöne kaçarsa enkoderin A ve B uçlarını değiştirin.
+ESP32-S3'ün pinleri 3.3 V'tur; 5 V'luk enkoder doğrudan bağlanmaz. **Motoru enkodersiz çalıştırmayın:** açı
+değişmediği için kol durmadan döner. Kol ilk kez ters yöne kaçarsa enkoderin A ve B uçlarını değiştirin.
 
 ### Kendi projeniz
 
@@ -77,11 +81,18 @@ gz sim -r src/my_robot/gazebo/arm.sdf
 
 | Dosya | İçinde ne var |
 |---|---|
-| `firmware/app.hpp` | Uygulamanız. Simülasyonda da kartta da aynı dosya |
+| `arm/arm.ino` | Arduino kodunuz. Simülasyonda da kartta da aynı dosya |
 | `gazebo/arm.sdf` | Robotun modeli |
-| `gazebo/halzebo.yaml` | Simülasyondaki kablolama: hangi motor, enkoder, buton ve LED hangi numarada |
-| `esp32/src/main.cpp` | Gerçek kablolama: aynı numaralar hangi GPIO'da |
-| `test/test_arm.py` | Uygulamayı Gazebo'da penceresiz deneyen test (`colcon test`) |
+| `gazebo/halzebo.yaml` | Kablolama: hangi motor, enkoder, buton ve LED kartın hangi pininde |
+| `platformio.ini` | Kodun derleneceği gerçek kartlar |
+| `test/test_arm.py` | Kodu Gazebo'da penceresiz deneyen test (`colcon test`) |
+
+Elinizde bir sketch varsa klasörünü `arm`'ın yanına koyup `CMakeLists.txt`'te adını yazın. İndirdiğiniz
+kitaplıkları da orada belirtin:
+
+```cmake
+halzebo_add_sketch(${PROJECT_NAME} my_sketch LIBRARIES libraries/PID)
+```
 
 Kendi modelinizde eklentiyi `<model>` içine yazın. Göreli yol, model dosyasının klasörüne göredir:
 
@@ -92,7 +103,47 @@ Kendi modelinizde eklentiyi `<model>` içine yazın. Göreli yol, model dosyası
 </plugin>
 ```
 
-## Uygulama donanıma nasıl erişir?
+## Arduino kodu Gazebo'da nasıl çalışır?
+
+Pin numaraları `halzebo.yaml`'da neye bağlandıysa onu sürer ya da okur:
+
+| Arduino | `halzebo.yaml` |
+|---|---|
+| `analogWrite(9, ...)`, `digitalWrite(9, ...)` | motorun `pwm: 9`'u |
+| `digitalWrite(8, ...)` | motorun `dir: 8`'i ya da `outputs` |
+| `digitalRead(4)`, `attachInterrupt(...)` | `inputs` ya da enkoderin `a` ve `b`'si |
+| `Serial` | model dosyasındaki `<serial>` yolunda sanal port |
+
+```yaml
+encoders:
+  - {joint: wheel_joint, ticks_per_rev: 4000, a: 2, b: 3}
+inputs:
+  - {pin: 4, joint: lift_joint, above: 0.30}   # konum 0.30'u geçince yüksek (tersi: below)
+  - {pin: 5, topic: /robot/estop}                # gz topic -t /robot/estop -m gz.msgs.Boolean -p 'data: true'
+outputs:
+  - {pin: 13, visual: led}     # modeldeki bu görsel, pin yüksekken parlar
+  - {pin: 12, topic: /relay}   # gz topic -e -t /relay
+```
+
+Kod simülasyon saatiyle çalışır: beklerken Gazebo ilerler, sonuç bilgisayarın hızına bağlı değildir. Bilinmesi
+gerekenler:
+
+- **İçinde hiçbir Arduino işlevi çağrılmayan bekleme Gazebo'yu dondurur:** `while (!bayrak);` yerine
+  `while (!bayrak) yield();` yazın.
+- **Kesmeler `period_us` aralıklarında, topluca gelir.** O aralıktan kısa darbeler görülmez. Enkoderi kesmeyle
+  okuyun; `loop()` içinde pinlerine bakmak tik kaçırır.
+- **`int` 32 bittir,** Uno'da 16. Uno'daki taşma hatası simülasyonda görülmez.
+- **Karta özel kod derlenmez:** `PORTB` gibi yazmaçlar, ESP32'nin `ledc` işlevleri, FreeRTOS. Böyle satırları
+  `#ifndef ARDUINO_ARCH_GAZEBO` ile ayırabilirsiniz. Henüz karşılığı olmayan Arduino işlevleri de derlenirken
+  `undefined reference to 'analogRead'` gibi bir hata verir, sessizce boş çalışmaz.
+
+Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için `gz sim -s -r` ile penceresiz açın,
+`sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break loop` ve `continue` yazın.
+
+## Arduino'suz yol: `hal.hpp`
+
+Halzebo'nun Arduino'dan önceki arayüzüdür. [`tamr`](src/tamr) hâlâ bunu kullanır; Arduino'ya taşınınca kalkacak.
+Yeni projede kullanmayın.
 
 Uygulama `App<Board>` şablonudur ve donanıma yalnızca `board_.hal` ile erişir
 ([`hal.hpp`](src/halzebo/include/halzebo/hal.hpp)):
@@ -118,34 +169,11 @@ struct Board {
 };
 ```
 
-LED, röle gibi çıkışlar simülasyonda `outputs` altına yazılır; `visual` ve `topic` isteğe bağlıdır:
-
-```yaml
-outputs:
-  - {pin: 1, visual: led}      # modeldeki bu görsel, pin yüksekken parlar
-  - {pin: 3, topic: /relay}    # gz topic -e -t /relay
-```
-
 Hangi kartın kullanılacağını giriş dosyası seçer: Gazebo için `HALZEBO_APP(App, halzebo::GazeboBoard)`, ESP32
 için `halzebo::run_app(app, 10)`. Başka bir kart için `halzebo::Hal`'den türeyen kendi sınıfınızı yazarsınız;
 [`esp32_hal.cpp`](src/halzebo/esp32/halzebo/esp32_hal.cpp) örnektir.
 
-Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için `gz sim -s -r` ile penceresiz açın,
-`sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break App<halzebo::GazeboBoard>::step` ve `continue` yazın.
-
-## Kendi sensörünüzü eklemek
-
-Halzebo'yu değiştirmeniz gerekmez. Sensörün simülasyonda ne kadar ayrıntı istediğine göre üç yol var.
-
-**1. Sınır anahtarı, buton:** `halzebo.yaml`'a yazılır, uygulama `board_.hal.gpio_read(4)` ile okur.
-
-```yaml
-inputs:
-  - {pin: 4, joint: lift_joint, above: 0.30}   # konum 0.30'u geçince yüksek (tersi: below)
-  - {pin: 5, topic: /robot/estop}                # gz topic -t /robot/estop -m gz.msgs.Boolean -p 'data: true'
-```
-
-**2. Ölçen sensör (IMU, mesafe...):** Gazebo'dan okuyan bir sınıf yazıp karta eklenir. IMU hazırdır,
+Kendi sensörünüz Halzebo değişmeden eklenir. Gazebo'dan okuyan bir sınıf yazıp karta koyarsınız. IMU hazırdır,
 [`gazebo_imu.hpp`](src/halzebo/include/halzebo/gazebo_imu.hpp) kendi sınıfınız için de örnektir:
 
 ```cpp
@@ -167,12 +195,10 @@ struct MyEspBoard { halzebo::Esp32Hal hal{kPins}; Mpu6050 imu; };   // gerçek k
 Uygulama ikisinde de `board_.imu.read()` yazar. İşlev bir kartta eksikse o kart derlenmez; birimleri
 ise derleyici denetleyemez, `ImuSample` gibi ortak bir yapıda belirtin.
 
-**3. Simülasyonu önemsiz olan (sıcaklık...):** `struct FakeThermometer { float read() { return 25.0f; } };`
-
 ## Büyük örnek: tamr
 
-[`src/tamr`](src/tamr) aynı yapıyı kullanan bütün bir robottur: iki tahrik tekerlekli, lidarlı, kameralı ve
-IMU'lu bir AMR. MCU kodu seri porttan ROS 2 ile konuşur; üstünde odometri, SLAM ve Nav2 çalışır.
+[`src/tamr`](src/tamr) bütün bir robottur: iki tahrik tekerlekli, lidarlı, kameralı ve
+IMU'lu bir AMR. MCU kodu şimdilik `hal.hpp` ile yazılıdır, seri porttan ROS 2 ile konuşur; üstünde odometri, SLAM ve Nav2 çalışır.
 
 ```bash
 rosdep install --from-paths src --ignore-src -y
@@ -182,7 +208,7 @@ ros2 launch tamr_gazebo sim.launch.py slam:=true
 
 Çalıştırma, ESP32'ye yükleme ve paketler: [src/tamr/README.md](src/tamr/README.md).
 
-`tamr` ve `halzebo_example`, `halzebo`'yu kullanır, tersi olmaz: Halzebo olgunlaştığında kendi reposuna
+`tamr` ve `halzebo_example`, `halzebo` ile `halzebo_arduino`'yu kullanır, tersi olmaz: Halzebo olgunlaştığında kendi reposuna
 böyle taşınabilecek. Kararlar ve nedenleri: [docs/tasarim.md](docs/tasarim.md).
 
 ## Test
@@ -214,12 +240,12 @@ Bunun sonuçları tanıdıktır:
 
 MCU kodunu simülasyonda taklit etmek yerine **kodun kendisini** çalıştırmak istiyoruz.
 
-Uygulama kodu donanıma doğrudan değil, bir HAL üzerinden erişir. Gerçek robotta bu katmanın arkasında gerçek donanım, simülasyonda ise Gazebo bulunur. Uygulama kodu iki durumda da aynı kalır.
+Uygulama kodu donanıma doğrudan değil, bir HAL üzerinden erişir. Bu HAL'i yeniden icat etmiyoruz: Arduino zaten odur. Gerçek robotta arkasında kartın kendi Arduino çekirdeği, simülasyonda ise Gazebo bulunur. Uygulama kodu iki durumda da aynı kalır.
 
 ```
-              MCU uygulama kodu
+                Arduino kodu
                      │
-                    HAL
+              Arduino işlevleri
               ┌──────┴──────┐
        Gerçek donanım     Gazebo
 ```
@@ -245,7 +271,7 @@ Gerçek donanım testlerinin yerini de almaz. Amaç, donanıma geçmeden önce m
 ## Kimler için?
 
 - Kendi robotunu geliştiren ekipler ve öğrenciler
-- Donanımı beklemeden yazılıma başlamak isteyen gömülü yazılım geliştiricileri
+- Donanımı beklemeden Arduino kodunu denemek isteyenler
 - Robotun tüm yazılımını tek bir simülasyonda denemek isteyen ROS 2 ve Gazebo kullanıcıları
 
 ## Katkı

@@ -3,13 +3,13 @@
 <package format="3">
   <name>halzebo_example</name>
   <version>0.0.0</version>
-  <description>Kopyalanacak en küçük Halzebo projesi: tek motorlu kol ve bir LED.</description>
+  <description>Kopyalanacak en küçük Halzebo projesi: tek motorlu kolu süren bir Arduino sketch'i.</description>
   <maintainer email="merenbasol@gmail.com">meren</maintainer>
   <license>TODO: License declaration</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <build_depend>halzebo</build_depend>
+  <build_depend>halzebo_arduino</build_depend>
   <exec_depend>halzebo</exec_depend>
 
   <test_depend>ament_cmake_pytest</test_depend>

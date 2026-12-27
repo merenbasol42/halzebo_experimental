@@ -1,0 +1,65 @@
+# halzebo_add_sketch(<ad> <sketch klasörü> [LIBRARIES <kitaplık klasörü>...])
+#
+# Arduino sketch'ini, Halzebo eklentisinin yükleyebileceği lib<ad>.so olarak derler. Klasörün
+# içindeki bütün .ino, .cpp ve .c dosyaları derlenir. Klasörle aynı adlı .ino ana dosyadır.
+#
+# LIBRARIES: indirilmiş Arduino kitaplıklarının klasörleri; kaynakları src/ altında ya da
+# doğrudan klasörün içinde olabilir.
+set(_halzebo_arduino_dir "${CMAKE_CURRENT_LIST_DIR}/..")
+
+function(halzebo_add_sketch name folder)
+  cmake_parse_arguments(ARG "" "" "LIBRARIES" ${ARGN})
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  get_filename_component(dir "${_halzebo_arduino_dir}" REALPATH)
+  set(api "${dir}/third_party/ArduinoCore-API")
+  get_filename_component(folder "${folder}" ABSOLUTE)
+
+  file(GLOB sketches CONFIGURE_DEPENDS "${folder}/*.ino")
+  get_filename_component(main "${folder}" NAME)
+  set(main "${folder}/${main}.ino")
+  if(NOT main IN_LIST sketches)
+    message(FATAL_ERROR "halzebo_add_sketch: ${main} yok; ana dosyanın adı klasörünkiyle aynı olmalı")
+  endif()
+  list(REMOVE_ITEM sketches "${main}")
+  set(generated "${CMAKE_CURRENT_BINARY_DIR}/${name}.ino.cpp")
+  add_custom_command(OUTPUT "${generated}"
+    COMMAND Python3::Interpreter "${dir}/cmake/ino_to_cpp.py" "${generated}" "${main}" ${sketches}
+    DEPENDS "${dir}/cmake/ino_to_cpp.py" "${main}" ${sketches}
+    COMMENT "${name}: .ino dosyaları C++'a çevriliyor" VERBATIM)
+  file(GLOB sources CONFIGURE_DEPENDS "${folder}/*.cpp" "${folder}/*.c")
+
+  # Başkasının kodu: uyarıları bizim düzeltebileceğimiz şeyler değildir
+  set(foreign "${api}/api/Common.cpp" "${api}/api/IPAddress.cpp" "${api}/api/Print.cpp"
+              "${api}/api/Stream.cpp" "${api}/api/String.cpp")
+  set(library_dirs "")
+  foreach(library IN LISTS ARG_LIBRARIES)
+    get_filename_component(library "${library}" ABSOLUTE)
+    if(IS_DIRECTORY "${library}/src")
+      set(library "${library}/src")
+      file(GLOB_RECURSE files CONFIGURE_DEPENDS "${library}/*.cpp" "${library}/*.c")
+    elseif(IS_DIRECTORY "${library}")
+      file(GLOB files CONFIGURE_DEPENDS "${library}/*.cpp" "${library}/*.c")
+    else()
+      message(FATAL_ERROR "halzebo_add_sketch: kitaplık klasörü yok: ${library}")
+    endif()
+    list(APPEND foreign ${files})
+    list(APPEND library_dirs "${library}")
+  endforeach()
+  set_source_files_properties(${foreign} PROPERTIES COMPILE_OPTIONS "-w")
+  set_source_files_properties(${api}/api/Common.cpp ${api}/api/IPAddress.cpp ${api}/api/Print.cpp
+    ${api}/api/Stream.cpp ${api}/api/String.cpp PROPERTIES COMPILE_DEFINITIONS HOST)
+
+  add_library(${name} SHARED "${generated}" ${sources} "${dir}/core/core.cpp" ${foreign})
+  target_include_directories(${name} PRIVATE "${dir}/core" "${folder}")
+  target_include_directories(${name} SYSTEM PRIVATE
+    "${api}" "${api}/api/deprecated" "${api}/api/deprecated-avr-comp" ${library_dirs})
+  target_link_libraries(${name} PRIVATE halzebo::hal)
+  target_compile_definitions(${name} PRIVATE ARDUINO=10819 ARDUINO_ARCH_GAZEBO)
+  # Karşılığı olmayan bir Arduino işlevi, simülasyon açılırken değil derlenirken belli olsun
+  target_link_options(${name} PRIVATE -Wl,--no-undefined)
+  target_compile_options(${name} PRIVATE -g)
+  # Adlar .so içinde kalsın: iki uygulamanın aynı adlı işlevleri karışmasın
+  set_target_properties(${name} PROPERTIES
+    C_VISIBILITY_PRESET hidden
+    CXX_VISIBILITY_PRESET hidden)
+endfunction()

@@ -160,6 +160,22 @@ TEST(System, ReportsAPinThatIsNotWired)
     EXPECT_NE(output.find("PWM kanalı"), std::string::npos) << output;
 }
 
+TEST(System, EveryUnwiredPinIsReportedOnce)
+{
+    testing::internal::CaptureStderr();
+    run(world("axle", 10000, 5, TEST_APP, "", "wheel", ""), 100);
+    const std::string output = testing::internal::GetCapturedStderr();
+    // Gazebo iletinin parçaları arasına renk kodu koyar: sayı ile metin bitişik aranmaz
+    int count = 0;
+    for (auto at = output.find("[halzebo]"); at != std::string::npos;
+         at = output.find("[halzebo]", at + 1)) {
+        ++count;
+    }
+    EXPECT_EQ(count, 2) << output;
+    EXPECT_NE(output.find("PWM kanalı"), std::string::npos) << output;
+    EXPECT_NE(output.find("çıkış pini"), std::string::npos) << output;
+}
+
 TEST(System, AFreeOutputLightsAVisualAndPublishes)
 {
     std::mutex mutex;

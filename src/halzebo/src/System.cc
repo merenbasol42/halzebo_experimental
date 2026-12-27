@@ -18,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -61,6 +62,7 @@ struct Motor {
 struct Encoder {
     gz::sim::Entity joint;
     double ticks_per_rev;
+    std::optional<EncoderPins> pins;
     std::int32_t ticks = 0;
 };
 
@@ -220,7 +222,7 @@ private:
         for (const auto& encoder : config.encoders) {
             const auto joint = find_joint(model, ecm, encoder.joint);
             ecm.CreateComponent(joint, gz::sim::components::JointPosition());
-            encoders_.push_back({joint, encoder.ticks_per_rev});
+            encoders_.push_back({joint, encoder.ticks_per_rev, encoder.pins});
         }
         for (const auto& config_input : config.inputs) {
             auto& input = inputs_.try_emplace(config_input.pin, config_input).first->second;
@@ -331,6 +333,7 @@ private:
         // bu yüzden kilit gerekmez.
         halzebo_host_t host;
         host.context = this;
+        host.period_us = static_cast<std::uint32_t>(duration_cast<microseconds>(period_).count());
         host.pwm_write = [](void* self, std::uint8_t channel, float duty) {
             auto& pwm = static_cast<System*>(self)->pwm_;
             if (const auto found = pwm.find(channel); found != pwm.end()) {
@@ -379,14 +382,30 @@ private:
             auto& serial = static_cast<System*>(self)->serial_;
             return serial ? serial->write(data, size) : 0;
         };
+        host.pin_uses = [](void* self, std::uint8_t number) {
+            const auto& system = *static_cast<System*>(self);
+            return static_cast<std::uint8_t>(
+                (system.pwm_.count(number) ? HALZEBO_PIN_PWM : 0) |
+                (system.outputs_.count(number) ? HALZEBO_PIN_OUTPUT : 0) |
+                (system.inputs_.count(number) ? HALZEBO_PIN_INPUT : 0));
+        };
+        host.encoder_pins = [](void* self, std::uint8_t id, std::uint8_t* a, std::uint8_t* b) {
+            const auto& encoders = static_cast<System*>(self)->encoders_;
+            if (id >= encoders.size()) {
+                return false;
+            }
+            const EncoderPins pins = encoders[id].pins.value_or(EncoderPins{0, 0});
+            *a = pins.a;
+            *b = pins.b;
+            return true;
+        };
         return host;
     }
 
-    /// `list`: halzebo.yaml'da eksik olanın yazılacağı liste
+    /// Her numara için bir kez uyarır. `list`: halzebo.yaml'da eksik olanın yazılacağı liste
     void warn_unwired(const char* kind, int id, const char* list)
     {
-        if (!warned_) {
-            warned_ = true;
+        if (warned_.emplace(list, id).second) {
             gzerr << "[halzebo] Uygulama " << id << " numaralı " << kind
                   << " ile çalışmak istedi, yapılandırmada öyle bir " << kind
                   << " yok; '" << list << "' listesine ekleyin." << std::endl;
@@ -403,7 +422,7 @@ private:
     gz::transport::Node node_;  // inputs_'tan önce yıkılmalı: abonelikler ona yazar
     std::unique_ptr<SerialPort> serial_;
     std::unique_ptr<App> app_;
-    bool warned_ = false;
+    std::set<std::pair<std::string, int>> warned_;  ///< Uyarısı yazılmış liste ve numaralar
 
     steady_clock::duration period_{};
     std::optional<steady_clock::duration> boot_time_;

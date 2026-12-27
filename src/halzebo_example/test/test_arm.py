@@ -1,4 +1,4 @@
-"""Uygulamayı Gazebo'da, penceresiz çalıştırır: kol hedefe gider, LED hedefteyken yanar."""
+"""arm.ino'yu Gazebo'da, penceresiz çalıştırır: kol hedefe gider, LED hedefteyken yanar."""
 
 from pathlib import Path
 import time
@@ -27,10 +27,10 @@ def test_arm_reaches_the_target_and_lights_the_led():
 
     fixture.server().run(True, 5900, False)
 
-    assert angles[2900] == pytest.approx(0.0, abs=0.01)
-    assert angles[5899] == pytest.approx(1.0, abs=0.02)
+    assert angles[2900] == pytest.approx(1.0, abs=0.02)
+    assert angles[5899] == pytest.approx(0.0, abs=0.02)
     assert max(angles) < 1.1
     deadline = time.monotonic() + 5.0  # iletiler başka iş parçacığından gelir
-    while len(led) < 3 and time.monotonic() < deadline:
+    while len(led) < 4 and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert led == [True, False, True]  # 0 rad'da, yolda, 1 rad'da
+    assert led == [False, True, False, True]  # yolda, 1 rad'da, yolda, 0 rad'da

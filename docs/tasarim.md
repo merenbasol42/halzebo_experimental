@@ -32,11 +32,25 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 | **Yapılandırma YAML dosyasıdır, SDF yalnızca yolunu taşır.** | Göreli yol model dosyasının klasörüne göredir, Gazebo'nun açıldığı yere bağlı kalmaz. Robot modeline dokunmadan değişir, hata iletisi satır numarası verir. Bilinmeyen alan hatadır: yazım yanlışı sessizce varsayılana düşmez. | `Config.cc` |
 | **Yapılandırma hatasında Gazebo açık kalır, robot sürülmez.** | Eldeki eklemleri sayan ileti terminalde kalır. | `System::Configure` |
 
+## Arduino (halzebo_arduino)
+
+| Karar | Neden | Değiştirilirse |
+|---|---|---|
+| **Kullanıcının gördüğü HAL Arduino'dur.** `hal.hpp` ve `Esp32Hal`, `tamr` taşınana kadar durur, sonra silinecek. | Arduino zaten yaygın bir HAL'dir: aynı kod AVR, STM32 ve ESP32'de derlenir, gerçek kartı onun çekirdeği sürer. İkinci bir HAL öğretmenin karşılığı yok. Bedeli: enkoder sayacı, PWM frekansı gibi karta özel donanım standart işlevlerle kullanılamaz. | Bütün uygulamalar |
+| **Sketch, Gazebo ile aynı iş parçacığında ama kendi yığınında (ucontext) çalışır.** Beklerken denetimi eklentiye bırakır. | `delay()` ve bekleyen döngüler Gazebo'yu dondurmaz, kilit gerekmez, sonuç yinelenebilir. Bedeli: Arduino işlevi çağırmadan dönen döngü hâlâ dondurur; kesmeler yalnızca beklerken geldiği için yarış koşulları görülmez. | `core.cpp` |
+| **Saat ya da pin okumak ve `loop()`'un bir turu 10 us sürmüş sayılır.** | `while (millis() < t)` ilerler, `micros()` farkı adım içinde de sıfır kalmaz. Hesabın süresi yoktur. | `kCallUs` |
+| **Enkoder tikleri A/B kenarlarına çevrilir ve sırayla kesme olarak verilir.** Pinler YAML'da `a` ve `b`'dir. | Kullanıcının enkoder kodu da denenmiş olur. Bir aralığın bütün kenarları aynı anda gelir. | `core.cpp`, `Config.cc` |
+| **`Serial` baud hızında gönderir**, 64 baytlık tampon dolunca bekletir. | 9600 baud'da çok yazmanın `loop()`'u yavaşlatması sık bir hatadır, simülasyonda da görülmeli. Alma yönünde hız sınırı yoktur. | `core.cpp` |
+| **Karşılığı olmayan işlev derlenmez.** | Boş bir `analogRead`, çalışıyormuş gibi görünürdü. | `core.cpp` |
+| **`Print`, `Stream` ve `String`, Arduino'nun kendi [ArduinoCore-API](https://github.com/arduino/ArduinoCore-API)'sinden değiştirilmeden kopyalanır.** | Davranışları gerçek kartlarla aynı olsun. Lisansı LGPL 2.1'dir; Halzebo'nun lisansı seçilirken hesaba katılmalıdır. | `third_party/` |
+| **Çekirdek her sketch'le birlikte derlenir**, ortak kitaplık değildir. | Arduino'da her şey genel değişkendir; iki robotun durumu karışmaz. | `halzebo_add_sketch.cmake` |
+
 ## Küçük örnek (halzebo_example)
 
 | Karar | Neden |
 |---|---|
-| **Kopyalanacak bütün bir pakettir**: model, YAML, uygulama, ESP32 projesi ve test. | Yeni kullanıcı parçaları kendisi birleştirmesin; colcon testleri örneğin hep çalıştığını gösterir. |
+| **Kopyalanacak bütün bir pakettir**: model, YAML, sketch, PlatformIO projesi ve test. | Yeni kullanıcı parçaları kendisi birleştirmesin; colcon testleri örneğin hep çalıştığını gösterir. |
+| **Pinler Uno'da, ESP32-S3'te ve YAML'da aynıdır.** | Kodda karta göre ayrılan satır kalmaz. 2 ve 3, Uno'nun kesme alabilen tek pinleridir. |
 | **ROS ve launch dosyası yoktur**, `gz sim` ile açılır. | İlk denemede öğrenilecek şey azalır. |
 | **Kol yatay döner.** | Yerçekimi yük bindirmez, tek satırlık oransal denetim yeter. |
 
@@ -85,8 +99,9 @@ hangi adımda ulaştığı ROS'un ve işletim sisteminin zamanlamasına bağlıd
 
 ## Sıradaki adımlar
 
-1. Yük altında denemek: ileri besleme yüksüz robota göredir.
-2. ESP32-S3'e gerçek motor sürücüsü, enkoder ve IMU bağlamak; kart şimdilik sanal tekerleklerle denendi.
-3. Seri hattın hızını, gecikmesini ve bayt kaybını taklit etmek.
-4. IMU'ya gürültü ve sıfır kayması eklemek: simülasyondaki jiroskop kusursuz, bu yüzden odometri
+1. `tamr`'ı Arduino'ya taşımak: enkoder kitaplığı ve `Wire` üzerinden IMU gerekir. Sonra `hal.hpp` ve ESP32 kodu silinir.
+2. Yük altında denemek: ileri besleme yüksüz robota göredir.
+3. ESP32-S3'e gerçek motor sürücüsü, enkoder ve IMU bağlamak; kart şimdilik sanal tekerleklerle denendi.
+4. Seri hattın hızını, gecikmesini ve bayt kaybını taklit etmek.
+5. IMU'ya gürültü ve sıfır kayması eklemek: simülasyondaki jiroskop kusursuz, bu yüzden odometri
    gerçekte olacağından iyi görünüyor.

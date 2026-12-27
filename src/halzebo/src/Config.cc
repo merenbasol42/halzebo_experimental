@@ -77,6 +77,18 @@ std::uint8_t read_pin(const YAML::Node& node, const std::string& key, std::set<i
     return static_cast<std::uint8_t>(pin);
 }
 
+EncoderConfig read_encoder(const YAML::Node& node, std::set<int>& pins)
+{
+    check_keys(node, {"joint", "ticks_per_rev", "a", "b"});
+    EncoderConfig encoder{read<std::string>(node, "joint"), read_positive(node, "ticks_per_rev"),
+                          std::nullopt};
+    if (node["a"] || node["b"]) {
+        const std::uint8_t a = read_pin(node, "a", pins);
+        encoder.pins = EncoderPins{a, read_pin(node, "b", pins)};
+    }
+    return encoder;
+}
+
 InputConfig read_input(const YAML::Node& node, std::set<int>& pins)
 {
     check_keys(node, {"pin", "joint", "above", "below", "topic"});
@@ -144,9 +156,7 @@ Config parse(const YAML::Node& root)
              read_positive(node, "max_torque")}});
     }
     for (const auto& node : read_list(root, "encoders")) {
-        check_keys(node, {"joint", "ticks_per_rev"});
-        config.encoders.push_back({read<std::string>(node, "joint"),
-                                   read_positive(node, "ticks_per_rev")});
+        config.encoders.push_back(read_encoder(node, pins));
     }
     for (const auto& node : read_list(root, "inputs")) {
         config.inputs.push_back(read_input(node, pins));

@@ -129,6 +129,24 @@ TEST(Config, ChecksTheMotorDriver)
                          "satır 5: 'dir: 0' zaten kullanılıyor"));
 }
 
+TEST(Config, ReadsTheEncoderPins)
+{
+    const std::string head = "app: x.so\nperiod_us: 1000\nencoders:\n";
+    const std::string first = head + "  - {joint: x, ticks_per_rev: 100, a: 2, b: 3}\n";
+    EXPECT_EQ(config_error(first + "  - {joint: y, ticks_per_rev: 100}\n"), "");
+    const auto config = halzebo::load_config(testing::TempDir() + "halzebo_test_config.yaml");
+    ASSERT_EQ(config.encoders.size(), 2u);
+    ASSERT_TRUE(config.encoders[0].pins);
+    EXPECT_EQ(config.encoders[0].pins->a, 2);
+    EXPECT_EQ(config.encoders[0].pins->b, 3);
+    EXPECT_FALSE(config.encoders[1].pins);
+
+    EXPECT_TRUE(contains(config_error(head + "  - {joint: x, ticks_per_rev: 100, a: 2}\n"),
+                         "satır 4: 'b' eksik"));
+    EXPECT_TRUE(contains(config_error(first + "  - {joint: y, ticks_per_rev: 100, a: 4, b: 3}\n"),
+                         "satır 5: 'b: 3' zaten kullanılıyor"));
+}
+
 TEST(Config, ChecksTheInputs)
 {
     const std::string head = "app: x.so\nperiod_us: 1000\ninputs:\n";

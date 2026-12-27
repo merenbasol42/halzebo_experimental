@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,9 +19,16 @@ struct MotorConfig {
     MotorSpec spec;
 };
 
+/// Enkoderin uçlarının bağlı olduğu pinler. Eklem artı yönde dönerken A, B'den önce yükselir
+struct EncoderPins {
+    std::uint8_t a;
+    std::uint8_t b;
+};
+
 struct EncoderConfig {
     std::string joint;
     double ticks_per_rev;
+    std::optional<EncoderPins> pins;  ///< Arduino ister; HAL enkodere numarasıyla erişir
 };
 
 /// Giriş pininin seviyesini simülasyonda belirleyen: bir eklemin konumu ya da bir Gazebo konusu
