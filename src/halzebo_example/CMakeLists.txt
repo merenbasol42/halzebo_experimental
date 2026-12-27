@@ -7,9 +7,11 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(ament_cmake REQUIRED)
 find_package(halzebo_arduino REQUIRED)
+find_package(halzebo_components REQUIRED)
 
 # lib<proje adı>.so olur; gazebo/halzebo.yaml'daki `app` bu addır
-halzebo_add_sketch(${PROJECT_NAME} arm)
+# DEVICES yalnızca simülasyonda derlenir. HALZEBO_COMPONENTS: hazır motor, enkoder, LED...
+halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS})
 install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION lib)
 
 if(BUILD_TESTING)

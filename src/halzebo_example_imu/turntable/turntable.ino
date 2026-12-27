@@ -3,7 +3,7 @@
 #include <Wire.h>
 #include <MPU6050_light.h>
 
-// Kartın pinleri. Simülasyonda bunların neye bağlı olduğu gazebo/halzebo.yaml'dadır.
+// Kartın pinleri. Simülasyonda bunların neye bağlı olduğu gazebo/turntable.sdf'tedir.
 // MPU6050 kartın I2C pinlerine takılır: Uno'da A4 ve A5, ESP32-S3'te 8 ve 9
 const int MOTOR_PWM = 5;
 const int MOTOR_DIR = 4;

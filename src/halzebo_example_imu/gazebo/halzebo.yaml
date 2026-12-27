@@ -1,11 +1,4 @@
-# Simülasyondaki kablolama. MPU6050 burada değil, mpu6050.cpp'nin sonunda takılır.
+# Karta takılı komponentler burada değil: motor turntable.sdf'te, MPU6050 mpu6050.cpp'nin sonunda.
 
 app: libhalzebo_example_imu.so
 period_us: 1000
-
-motors:
-  - joint: table_joint
-    driver: {type: pwm_dir, pwm: 5, dir: 4}
-    stall_torque: 0.5     # Nm, dururken, tam gerilimde
-    no_load_speed: 6.0    # rad/s, yüksüz, tam gerilimde
-    max_torque: 0.5       # Nm, sürücünün akım sınırı

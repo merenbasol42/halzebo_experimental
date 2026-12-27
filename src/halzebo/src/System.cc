@@ -162,7 +162,7 @@ public:
     void PreUpdate(
         const gz::sim::UpdateInfo& info, gz::sim::EntityComponentManager& ecm) override
     {
-        if (!app_ || info.paused || !ecm.HasEntity(model_)) {
+        if (failed_ || info.paused || !ecm.HasEntity(model_)) {
             return;
         }
         const bool booting = !boot_time_;
@@ -279,21 +279,21 @@ private:
               << " us aralıkla." << std::endl;
     }
 
-    /// `work` istisna atarsa nedenini yazar, uygulamayı kapatır ve false döner.
+    /// `work` istisna atarsa nedenini yazar, uygulamayı durdurur ve false döner.
     template <typename Work>
     bool guard(const Work& work)
     {
-        std::string message;
         try {
             work();
             return true;
         } catch (const std::exception& error) {
-            message = error.what();
+            gzerr << "[halzebo] " << error.what() << "\n[halzebo] MCU uygulaması çalışmıyor."
+                  << std::endl;
         }
-        // İstisnanın türü uygulamanın .so'sunda tanımlı olabilir: .so, o yok edildikten sonra kapanır
-        app_.reset();
+        // app_ burada yok edilmez: komponentlerin Gazebo'ya verdiği veriler .so'daki kodu kullanıyor
+        // olabilir, .so kapanırsa Gazebo çöker
+        failed_ = true;
         serial_.reset();
-        gzerr << "[halzebo] " << message << "\n[halzebo] MCU uygulaması çalışmıyor." << std::endl;
         return false;
     }
 
@@ -448,6 +448,7 @@ private:
     gz::transport::Node node_;  // inputs_'tan önce yıkılmalı: abonelikler ona yazar
     std::unique_ptr<SerialPort> serial_;
     std::unique_ptr<App> app_;
+    bool failed_ = false;  ///< Uygulama kurulamadı ya da hata verdi, artık çağrılmaz
     std::set<std::pair<std::string, int>> warned_;  ///< Uyarısı yazılmış liste ve numaralar
 
     steady_clock::duration period_{};

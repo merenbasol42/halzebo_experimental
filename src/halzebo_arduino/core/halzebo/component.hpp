@@ -9,11 +9,7 @@
 ///                        gz::sim::EntityComponentManager& ecm) override
 ///         {
 ///             pin_.connect(halzebo::required<int>(sdf, "pin"));
-///             joint_ = gz::sim::Joint(
-///                 model.JointByName(ecm, halzebo::required<std::string>(sdf, "joint")));
-///             if (!joint_.Valid(ecm)) {
-///                 throw std::runtime_error("<joint> modelde yok");
-///             }
+///             joint_ = halzebo::required_joint(sdf, model, ecm);
 ///             force_ = sdf.Get<double>("force", 0.5).first;   // yazılmazsa 0.5
 ///         }
 ///
@@ -45,6 +41,7 @@
 #include <type_traits>
 
 #include <gz/sim/EntityComponentManager.hh>
+#include <gz/sim/Joint.hh>
 #include <gz/sim/Model.hh>
 #include <sdf/Element.hh>
 
@@ -105,6 +102,32 @@ T required(const sdf::Element& sdf, const std::string& name)
             "<" + name + "> okunamadı: '" + (text ? text->GetAsString() : "") + "'");
     }
     return value;
+}
+
+/// Yazılması zorunlu, sıfırdan büyük olması gereken alan: tork, hız, çözünürlük...
+inline double required_positive(const sdf::Element& sdf, const std::string& name)
+{
+    const auto value = required<double>(sdf, name);
+    if (!(value > 0.0)) {
+        throw std::runtime_error("<" + name + "> sıfırdan büyük olmalı");
+    }
+    return value;
+}
+
+/// <joint> alanında adı yazılı eklem. Modelde yoksa hata, olanları sayar.
+inline gz::sim::Joint required_joint(const sdf::Element& sdf, const gz::sim::Model& model,
+                                     const gz::sim::EntityComponentManager& ecm)
+{
+    const auto name = required<std::string>(sdf, "joint");
+    const gz::sim::Joint joint(model.JointByName(ecm, name));
+    if (joint.Valid(ecm)) {
+        return joint;
+    }
+    std::string names;
+    for (const auto entity : model.Joints(ecm)) {
+        names += (names.empty() ? "" : ", ") + gz::sim::Joint(entity).Name(ecm).value_or("?");
+    }
+    throw std::runtime_error("modelde '" + name + "' eklemi yok. Modeldeki eklemler: " + names);
 }
 
 }  // namespace halzebo

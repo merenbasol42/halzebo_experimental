@@ -1,7 +1,7 @@
 // Kolu 0 ile 1 radyan arasında götürüp getirir, hedefteyken LED'i yakar.
 // Gazebo'da da gerçek kartta da bu dosya, değişmeden derlenir.
 
-// Kartın pinleri. Simülasyonda bunların neye bağlı olduğu gazebo/halzebo.yaml'dadır
+// Kartın pinleri. Simülasyonda bunların neye bağlı olduğu gazebo/arm.sdf'tedir
 const int MOTOR_PWM = 9;
 const int MOTOR_DIR = 8;
 const int LED = 13;

@@ -16,7 +16,7 @@ ROS 2 Jazzy ve Gazebo Harmonic gerekir. Repo kökü doğrudan bir colcon çalı�
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-rosdep install --from-paths src/halzebo src/halzebo_arduino src/halzebo_example --ignore-src -y
+rosdep install --from-paths src/halzebo src/halzebo_arduino src/halzebo_components src/halzebo_example --ignore-src -y
 colcon build --symlink-install --packages-up-to halzebo_example
 source install/setup.bash
 gz sim -r src/halzebo_example/gazebo/arm.sdf
@@ -82,8 +82,8 @@ gz sim -r src/my_robot/gazebo/arm.sdf
 | Dosya | İçinde ne var |
 |---|---|
 | `arm/arm.ino` | Arduino kodunuz. Simülasyonda da kartta da aynı dosya |
-| `gazebo/arm.sdf` | Robotun modeli |
-| `gazebo/halzebo.yaml` | Kablolama: hangi motor, enkoder, buton ve LED kartın hangi pininde |
+| `gazebo/arm.sdf` | Robotun modeli ve kablolama: hangi motor, enkoder, buton ve LED kartın hangi pininde |
+| `gazebo/halzebo.yaml` | Hangi kodun, en çok hangi aralıkla çalışacağı |
 | `platformio.ini` | Kodun derleneceği gerçek kartlar |
 | `test/test_arm.py` | Kodu Gazebo'da penceresiz deneyen test (`colcon test`) |
 
@@ -91,14 +91,14 @@ Elinizde bir sketch varsa klasörünü `arm`'ın yanına koyup `CMakeLists.txt`'
 kitaplıkları da orada belirtin:
 
 ```cmake
-halzebo_add_sketch(${PROJECT_NAME} my_sketch LIBRARIES libraries/PID)
+halzebo_add_sketch(${PROJECT_NAME} my_sketch LIBRARIES libraries/PID DEVICES ${HALZEBO_COMPONENTS})
 ```
 
 `.ino` şart değildir. PlatformIO projelerindeki gibi yalnızca `.cpp` dosyaları olan bir klasör de olur;
 alt klasörler de derlenir. Projenin `include/` klasörünü ve `lib/` altındaki kitaplıkları `LIBRARIES`'e yazın:
 
 ```cmake
-halzebo_add_sketch(${PROJECT_NAME} src LIBRARIES include lib/PID)
+halzebo_add_sketch(${PROJECT_NAME} src LIBRARIES include lib/PID DEVICES ${HALZEBO_COMPONENTS})
 ```
 
 `.cpp` dosyasında `#include <Arduino.h>` satırını ve sonradan tanımlanan işlevlerin bildirimlerini siz yazarsınız.
@@ -109,40 +109,58 @@ Kendi modelinizde eklentiyi `<model>` içine yazın. Göreli yol, model dosyası
 <plugin filename="halzebo-system" name="halzebo::System">
   <config>halzebo.yaml</config>
   <serial>/tmp/robot-mcu</serial>   <!-- isteğe bağlı: bilgisayarın açacağı seri port -->
+  <!-- karta takılı komponentler buraya: aşağıda -->
 </plugin>
 ```
 
 ## Arduino kodu Gazebo'da nasıl çalışır?
 
-Pin numaraları `halzebo.yaml`'da neye bağlandıysa onu sürer ya da okur:
+Karta ne takılıysa pin onu sürer ya da okur. Komponentler model dosyasında, Halzebo'nun `<plugin>`'inin içinde takılır:
 
-| Arduino | `halzebo.yaml` |
-|---|---|
-| `analogWrite(9, ...)`, `digitalWrite(9, ...)` | motorun `pwm: 9`'u |
-| `digitalWrite(8, ...)` | motorun `dir: 8`'i ya da `outputs` |
-| `digitalRead(4)`, `attachInterrupt(...)` | `inputs` ya da enkoderin `a` ve `b`'si |
-| Öbür pinler | YAML'da değildir; komponenti siz yazarsınız: [Kendi komponentiniz](#kendi-komponentiniz) |
-| `Serial` | model dosyasındaki `<serial>` yolunda sanal port |
-| `Wire` | YAML'da değildir; aygıtı siz yazarsınız: [Kendi I2C aygıtınız](#kendi-i2c-aygıtınız) |
-
-```yaml
-encoders:
-  - {joint: wheel_joint, ticks_per_rev: 4000, a: 2, b: 3}
-inputs:
-  - {pin: 4, joint: lift_joint, above: 0.30}   # konum 0.30'u geçince yüksek (tersi: below)
-  - {pin: 5, topic: /robot/estop}                # gz topic -t /robot/estop -m gz.msgs.Boolean -p 'data: true'
-outputs:
-  - {pin: 13, visual: led}     # modeldeki bu görsel, pin yüksekken parlar
-  - {pin: 12, topic: /relay}   # gz topic -e -t /relay
+```xml
+<component type="HalzeboMotor">
+  <pwm>9</pwm>
+  <dir>8</dir>
+  <joint>wheel_joint</joint>
+  <stall_torque>2.0</stall_torque>     <!-- Nm, dururken, tam gerilimde -->
+  <no_load_speed>6.0</no_load_speed>   <!-- rad/s, yüksüz, tam gerilimde -->
+  <max_torque>1.5</max_torque>         <!-- Nm, sürücünün akım sınırı -->
+</component>
 ```
+
+Sık kullanılanlar [`halzebo_components`](src/halzebo_components/components) paketinde hazırdır:
+
+| `type` | Komponent | Alanları | Kodda |
+|---|---|---|---|
+| `HalzeboMotor` | DC motor ve PWM/yön sürücüsü | yukarıdakiler | `analogWrite(9, ...)`, `digitalWrite(8, ...)` |
+| `HalzeboEncoder` | A/B enkoder | `a`, `b`, `joint`, `ticks_per_rev` | `attachInterrupt(...)` |
+| `HalzeboSwitch` | Sınır anahtarı | `pin`, `joint`, `above` ya da `below` (rad ya da m) | `digitalRead(4)`, `attachInterrupt(...)` |
+| `HalzeboButton` | Buton | `pin`, `topic` | `digitalRead(5)`, `attachInterrupt(...)` |
+| `HalzeboLed` | LED ya da röle | `pin`; `visual`, `topic` ya da ikisi | `digitalWrite(13, ...)` |
+
+```bash
+gz topic -t /button -m gz.msgs.Boolean -p 'data: true'   # butona basmak
+gz topic -e -t /led                                      # LED'in seviyesini izlemek
+```
+
+Hazır olmaları dışında sizin yazacağınız komponentten farkları yoktur ve sketch'inizle birlikte derlenirler.
+`CMakeLists.txt`'te şu iki satır onları seçer:
+
+```cmake
+find_package(halzebo_components REQUIRED)
+halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS})
+```
+
+Listede olmayan sürücü ya da sensör için [kendi komponentinizi](#kendi-komponentiniz), I2C çipi için
+[kendi I2C aygıtınızı](#kendi-i2c-aygıtınız) yazarsınız.
 
 Kod simülasyon saatiyle çalışır: beklerken Gazebo ilerler, sonuç bilgisayarın hızına bağlı değildir. Bilinmesi
 gerekenler:
 
 - **İçinde hiçbir Arduino işlevi çağrılmayan bekleme Gazebo'yu dondurur:** `while (!bayrak);` yerine
   `while (!bayrak) yield();` yazın.
-- **Kesmeler `period_us` aralıklarında, topluca gelir.** `inputs`'taki pinlerde o aralıktan kısa darbeler görülmez. Enkoderi kesmeyle
-  okuyun; `loop()` içinde pinlerine bakmak tik kaçırır.
+- **Kesmeler `period_us` aralıklarında, topluca gelir.** O aralıktan kısa darbeler de kesme olur, ama
+  `loop()` içindeki `digitalRead` onları göremez. Enkoderi kesmeyle okuyun, yoksa tik kaçırırsınız.
 - **`int` 32 bittir,** Uno'da 16. Uno'daki taşma hatası simülasyonda görülmez.
 - **Karta özel kod derlenmez:** `PORTB` gibi yazmaçlar, ESP32'nin `ledc` işlevleri, FreeRTOS. Böyle satırları
   `#ifndef ARDUINO_ARCH_GAZEBO` ile ayırabilirsiniz. Henüz karşılığı olmayan Arduino işlevleri de derlenirken
@@ -153,7 +171,7 @@ Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için `gz sim -s -
 
 ## Kendi komponentiniz
 
-L298N gibi YAML'da olmayan bir sürücüyü ya da sensörü, Halzebo'yu değiştirmeden projenizde yazarsınız. Komponent
+L298N gibi hazırı olmayan bir sürücüyü ya da sensörü, Halzebo'yu değiştirmeden projenizde yazarsınız. Komponent
 kartın pinine bakar, Gazebo'daki ekleme ne yapacağına karar verir:
 
 ```cpp
@@ -189,7 +207,7 @@ Kablolaması model dosyasında, Halzebo'nun `<plugin>`'inin içindedir. Değişi
 ```
 
 ```cmake
-halzebo_add_sketch(${PROJECT_NAME} arm DEVICES gazebo/l298n.cpp)
+halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS} gazebo/l298n.cpp)
 ```
 
 Çalışan örnek [`halzebo_example_l298n`](src/halzebo_example_l298n)'dir, kopyalayıp değiştirin:
@@ -224,7 +242,7 @@ static halzebo::I2cConnection<SimulatedTmp102> sensor{0x48};   // adresi
 ```
 
 ```cmake
-halzebo_add_sketch(${PROJECT_NAME} my_sketch DEVICES gazebo/tmp102.cpp)
+halzebo_add_sketch(${PROJECT_NAME} my_sketch DEVICES ${HALZEBO_COMPONENTS} gazebo/tmp102.cpp)
 ```
 
 Sketch bunu bilmez: `Wire` ya da çipin hazır kitaplığıyla, gerçek çipten okur gibi okur. Bütün bir örnek
@@ -260,6 +278,27 @@ Uygulama `App<Board>` şablonudur ve donanıma yalnızca `board_.hal` ile erişi
 | `encoder_ticks(numara)` | `encoders`, listedeki sırayla | `.encoders` |
 | `time_us()` | simülasyon saati | kartın saati |
 | `serial_read`, `serial_write` | `<serial>` yolundaki sanal port | kartın USB'si |
+
+Bu yolda `<component>` kullanılamaz, kablolamanın tamamı `halzebo.yaml`'dadır:
+
+```yaml
+app: libmy_robot.so
+period_us: 10000
+motors:
+  - joint: wheel_joint
+    driver: {type: pwm_dir, pwm: 0, dir: 0}
+    stall_torque: 2.0          # alanlar HalzeboMotor'unkilerdir
+    no_load_speed: 6.0
+    max_torque: 1.5
+encoders:
+  - {joint: wheel_joint, ticks_per_rev: 4000}
+inputs:
+  - {pin: 4, joint: lift_joint, above: 0.30}   # tersi: below
+  - {pin: 5, topic: /robot/estop}
+outputs:
+  - {pin: 13, visual: led}
+  - {pin: 12, topic: /relay}
+```
 
 Kartta numara, pinin listedeki sırasıdır:
 
@@ -312,7 +351,7 @@ ros2 launch tamr_gazebo sim.launch.py slam:=true
 
 Çalıştırma, ESP32'ye yükleme ve paketler: [src/tamr/README.md](src/tamr/README.md).
 
-`tamr` ve örnekler, `halzebo` ile `halzebo_arduino`'yu kullanır, tersi olmaz: Halzebo olgunlaştığında kendi reposuna
+`tamr` ve örnekler `halzebo`, `halzebo_arduino` ve `halzebo_components`'i kullanır, tersi olmaz: Halzebo olgunlaştığında kendi reposuna
 böyle taşınabilecek. Kararlar ve nedenleri: [docs/tasarim.md](docs/tasarim.md).
 
 ## Test
@@ -354,7 +393,7 @@ Uygulama kodu donanıma doğrudan değil, bir HAL üzerinden erişir. Bu HAL'i y
        Gerçek donanım     Gazebo
 ```
 
-Robotun motorları ve sensörleri kod yazmadan, bir yapılandırma dosyasıyla tanımlanır. Böylece aynı altyapı farklı robotlarda kullanılabilir.
+Robotun sık kullanılan motorları ve sensörleri kod yazmadan, model dosyasında tanımlanır. Böylece aynı altyapı farklı robotlarda kullanılabilir.
 
 ## Hedefler
 

@@ -105,6 +105,16 @@
       <plugin filename="halzebo-system" name="halzebo::System">
         <config>halzebo.yaml</config>
         <serial>/tmp/halzebo-turntable</serial>   <!-- kartın seri portu -->
+
+        <!-- MPU6050 burada değil, mpu6050.cpp'nin sonunda takılır -->
+        <component type="HalzeboMotor">
+          <pwm>5</pwm>
+          <dir>4</dir>
+          <joint>table_joint</joint>
+          <stall_torque>0.5</stall_torque>     <!-- Nm, dururken, tam gerilimde -->
+          <no_load_speed>6.0</no_load_speed>   <!-- rad/s, yüksüz, tam gerilimde -->
+          <max_torque>0.5</max_torque>         <!-- Nm, sürücünün akım sınırı -->
+        </component>
       </plugin>
     </model>
   </world>

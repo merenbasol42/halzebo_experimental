@@ -1,0 +1,434 @@
+/// Hazır komponentler Gazebo'nun içinde, penceresiz: havada dönen tek bir tekerlek (axle) ve ona
+/// takılı kart. Karttaki kod bench.ino'dur, seri porttan komut alır.
+
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <fstream>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include <gz/msgs/boolean.pb.h>
+#include <gz/sim/Joint.hh>
+#include <gz/sim/Server.hh>
+#include <gz/sim/TestFixture.hh>
+#include <gz/sim/components/Name.hh>
+#include <gz/sim/components/VisualCmd.hh>
+#include <gz/transport/Node.hh>
+
+namespace {
+
+const std::string kMotor = R"(<component type="HalzeboMotor">
+    <pwm>9</pwm> <dir>8</dir> <joint>axle</joint>
+    <stall_torque>2.0</stall_torque> <no_load_speed>20.0</no_load_speed>
+    <max_torque>1.0</max_torque></component>)";
+const std::string kEncoder = R"(<component type="HalzeboEncoder">
+    <a>2</a> <b>3</b> <joint>axle</joint> <ticks_per_rev>1000</ticks_per_rev></component>)";
+const std::string kSwitches = R"(
+    <component type="HalzeboSwitch"><pin>4</pin> <joint>axle</joint> <above>0.5</above></component>
+    <component type="HalzeboSwitch"><pin>6</pin> <joint>axle</joint> <below>0.5</below></component>)";
+const std::string kButton =
+    R"(<component type="HalzeboButton"><pin>5</pin> <topic>/test/button</topic></component>)";
+const std::string kLed = R"(<component type="HalzeboLed">
+    <pin>13</pin> <visual>led</visual> <topic>/test/led</topic></component>)";
+
+/// Dünyayı adım adım koşturur, tekerleğin her adımdaki açısını ve hızını kaydeder.
+class Bench {
+public:
+    explicit Bench(const std::string& components, int period_us = 1000)
+        : fixture_(server_config(components, period_us))
+    {
+        fixture_
+            .OnPreUpdate([this](const gz::sim::UpdateInfo&, gz::sim::EntityComponentManager& ecm) {
+                gz::sim::Joint axle(ecm.EntityByComponents(gz::sim::components::Name("axle")));
+                axle.EnableVelocityCheck(ecm);
+                axle.EnablePositionCheck(ecm);
+                if (start_angle != 0.0 && !placed_) {
+                    axle.ResetPosition(ecm, {start_angle});
+                }
+                placed_ = true;
+                if (hold_speed) {
+                    axle.SetVelocity(ecm, {*hold_speed});
+                }
+            })
+            .OnPostUpdate([this](const gz::sim::UpdateInfo&,
+                                 const gz::sim::EntityComponentManager& ecm) {
+                const gz::sim::Joint axle(
+                    ecm.EntityByComponents(gz::sim::components::Name("axle")));
+                const auto first = [](const std::optional<std::vector<double>>& values) {
+                    return values && !values->empty() ? values->at(0) : 0.0;
+                };
+                angles.push_back(first(axle.Position(ecm)));
+                speeds.push_back(first(axle.Velocity(ecm)));
+                const auto led = ecm.ComponentData<gz::sim::components::VisualCmd>(
+                    ecm.EntityByComponents(gz::sim::components::Name("led")));
+                glow.push_back(led ? led->material().emissive().g() : -1.0);
+            })
+            .Finalize();
+        open_serial();
+    }
+
+    ~Bench() { close(serial_); }
+
+    void run(int steps) { fixture_.Server()->Run(true, steps, false); }
+
+    /// Dünyayı sıfırlar. Bundan sonra `hold_speed` etkisizdir: Gazebo testin PreUpdate'ini
+    /// yeniden kurmaz
+    void reset()
+    {
+        fixture_.Server()->ResetAll();
+        run(2);  // Sıfırlama ikinci adımda olur, seri port da yeniden kurulur
+        close(serial_);
+        open_serial();
+    }
+
+    void send(const std::string& commands)
+    {
+        if (write(serial_, commands.data(), commands.size()) !=
+            static_cast<ssize_t>(commands.size())) {
+            throw std::runtime_error("seri porta yazılamadı");
+        }
+    }
+
+    /// Komutu yollar, sketch'in 20 ms içinde yazdığını döndürür
+    std::string ask(const std::string& command)
+    {
+        send(command);
+        run(20);
+        char text[256];
+        const auto size = read(serial_, text, sizeof(text));
+        return size > 0 ? std::string(text, static_cast<std::size_t>(size)) : "";
+    }
+
+    double start_angle = 0.0;          ///< Tekerleğin ilk fizik adımındaki açısı
+    std::optional<double> hold_speed;  ///< Verilirse tekerlek motorsuz, bu hızla döner
+    std::vector<double> angles;
+    std::vector<double> speeds;
+    std::vector<double> glow;  ///< `led` görselinin yaydığı yeşil ışık; hiç komut almadıysa -1
+
+private:
+    static std::string serial_path() { return testing::TempDir() + "halzebo_components_tty"; }
+
+    void open_serial() { serial_ = open(serial_path().c_str(), O_RDWR | O_NONBLOCK | O_NOCTTY); }
+
+    static gz::sim::ServerConfig server_config(const std::string& components, int period_us)
+    {
+        const std::string yaml = testing::TempDir() + "halzebo_components.yaml";
+        std::ofstream(yaml) << "app: " << TEST_SKETCH << "\nperiod_us: " << period_us << "\n";
+        gz::sim::ServerConfig config;
+        config.SetSdfString(R"(<?xml version="1.0"?>
+<sdf version="1.10"><world name="test">
+  <physics name="1ms" type="ode"><max_step_size>0.001</max_step_size>
+    <real_time_factor>0</real_time_factor></physics>
+  <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+  <model name="bench">
+    <link name="base">
+      <visual name="led"><geometry><sphere><radius>0.01</radius></sphere></geometry>
+        <material><diffuse>0 1 0 1</diffuse></material></visual>
+    </link>
+    <joint name="fix" type="fixed"><parent>world</parent><child>base</child></joint>
+    <link name="wheel">
+      <inertial><mass>1</mass>
+        <inertia><ixx>0.01</ixx><iyy>0.01</iyy><izz>0.01</izz></inertia></inertial>
+    </link>
+    <joint name="axle" type="revolute">
+      <parent>base</parent><child>wheel</child><axis><xyz>0 0 1</xyz></axis>
+    </joint>
+    <plugin filename="halzebo-system" name="halzebo::System"><config>)" +
+                            yaml + "</config><serial>" + serial_path() + "</serial>" + components +
+                            R"(</plugin>
+  </model>
+</world></sdf>)");
+        return config;
+    }
+
+    gz::sim::TestFixture fixture_;
+    int serial_ = -1;
+    bool placed_ = false;  ///< Tekerleğe başlangıç açısı verildi
+};
+
+/// Bir konudan gelen seviyeler. İletiler başka iş parçacığından gelir.
+class Listener {
+public:
+    explicit Listener(const std::string& topic)
+    {
+        const std::function<void(const gz::msgs::Boolean&)> receive =
+            [this](const gz::msgs::Boolean& message) {
+                const std::lock_guard lock(mutex_);
+                levels_.push_back(message.data());
+            };
+        node_.Subscribe(topic, receive);
+    }
+
+    /// `count` ileti gelene dek (en çok 5 s) bekler
+    std::vector<bool> wait(std::size_t count)
+    {
+        for (int i = 0; i < 500; ++i) {
+            {
+                const std::lock_guard lock(mutex_);
+                if (levels_.size() >= count) {
+                    break;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        const std::lock_guard lock(mutex_);
+        return levels_;
+    }
+
+private:
+    std::mutex mutex_;
+    std::vector<bool> levels_;
+    gz::transport::Node node_;
+};
+
+/// Kurulamayan ya da sonra duran komponentin terminale yazdığı
+std::string error_of(const std::string& components, int steps = 5)
+{
+    testing::internal::CaptureStderr();
+    {
+        Bench bench(components);
+        bench.run(steps);
+        EXPECT_EQ(bench.speeds.size(), static_cast<std::size_t>(steps));  // Gazebo açık kaldı
+    }
+    return testing::internal::GetCapturedStderr();
+}
+
+void expect_error(const std::string& components, const std::string& expected)
+{
+    const std::string output = error_of(components);
+    EXPECT_NE(output.find(expected), std::string::npos) << output;
+    EXPECT_NE(output.find("MCU uygulaması çalışmıyor"), std::string::npos) << output;
+}
+
+/// `text` içindeki tek `from`'u `to` yapar
+std::string changed(std::string text, const std::string& from, const std::string& to)
+{
+    return text.replace(text.find(from), from.size(), to);
+}
+
+class Motor : public testing::TestWithParam<int> {};
+
+// 10000: kod 10 fizik adımında bir çalışır, tork yine her adımda verilmelidir
+TEST_P(Motor, DrivesBothWaysWithinItsLimitsAndBrakes)
+{
+    Bench bench(kMotor, GetParam());
+    bench.send("f");
+    bench.run(1000);
+    // Akım sınırındayken ivme sabit: max_torque / atalet = 100 rad/s², her fizik adımında 0,1
+    const auto start = static_cast<std::size_t>(
+        std::find_if(bench.speeds.begin(), bench.speeds.end(), [](double v) { return v > 0.0; }) -
+        bench.speeds.begin());
+    ASSERT_LT(start, 25u);
+    for (std::size_t i = start; i < start + 90; ++i) {
+        EXPECT_NEAR(bench.speeds[i], 0.1 * static_cast<double>(i - start + 1), 0.001);
+    }
+    // Yüksüz hıza yaklaşır, geçmez
+    EXPECT_NEAR(bench.speeds.back(), 20.0, 0.1);
+    EXPECT_LE(*std::max_element(bench.speeds.begin(), bench.speeds.end()), 20.0);
+
+    bench.send("0");
+    bench.run(1000);
+    EXPECT_NEAR(bench.speeds.back(), 0.0, 0.1);  // PWM 0: frenler
+
+    bench.send("r");
+    bench.run(1000);
+    EXPECT_NEAR(bench.speeds.back(), -20.0, 0.1);
+
+    bench.send("h");
+    bench.run(1000);
+    EXPECT_NEAR(bench.speeds.back(), 20.0 * 128 / 255, 0.1);
+}
+
+INSTANTIATE_TEST_SUITE_P(Periods, Motor, testing::Values(1000, 10000));
+
+TEST(Motor, AppliesANewPwmOnePhysicsStepLater)
+{
+    Bench bench(kMotor);
+    bench.run(10);
+    bench.send("f");
+    bench.run(3);
+    EXPECT_EQ(bench.speeds[10], 0.0);  // Kod PWM'i bu adımda yazdı
+    EXPECT_NEAR(bench.speeds[11], 0.1, 0.001);
+}
+
+int ticks_at(double angle)
+{
+    return static_cast<int>(std::floor(angle / (2.0 * M_PI) * 1000));
+}
+
+/// Sketch'in saydığı; önce, ilk değişen uç: A 2, B 3, hiçbiri 0
+std::string count(int first_edge, int ticks)
+{
+    return std::to_string(first_edge) + " " + std::to_string(ticks) + " ";
+}
+
+class Encoder : public testing::TestWithParam<int> {};
+
+TEST_P(Encoder, CountsEveryTickInBothDirections)
+{
+    Bench bench(kEncoder, GetParam());
+    bench.hold_speed = 30.0;  // adım başına 4,8 tik
+    bench.run(500);
+    bench.hold_speed = 0.0;
+    bench.run(20);
+    // Artı yönde A, B'den önce yükselir
+    const int forward = ticks_at(bench.angles.back()) - ticks_at(bench.angles.front());
+    EXPECT_GT(forward, 2300);
+    EXPECT_EQ(bench.ask("t"), count(2, forward));
+
+    bench.hold_speed = -30.0;
+    bench.run(1000);
+    bench.hold_speed = 0.0;
+    bench.run(20);
+    const int backward = ticks_at(bench.angles.back()) - ticks_at(bench.angles.front());
+    EXPECT_LT(backward, -2300);
+    EXPECT_EQ(bench.ask("t"), count(2, backward));
+}
+
+INSTANTIATE_TEST_SUITE_P(Periods, Encoder, testing::Values(1000, 10000));
+
+TEST(Encoder, BRisesFirstWhenTurningBackwards)
+{
+    Bench bench(kEncoder);
+    bench.hold_speed = -30.0;
+    bench.run(100);
+    EXPECT_EQ(bench.ask("t").substr(0, 2), "3 ");
+}
+
+TEST(Encoder, TheStartingAngleIsNotMovement)
+{
+    Bench bench(kEncoder);
+    bench.start_angle = 1.0;
+    bench.run(100);
+    EXPECT_NEAR(bench.angles.front(), 1.0, 1e-6);
+    EXPECT_EQ(bench.ask("t"), count(0, 0));
+}
+
+TEST(Switch, FollowsTheJointAndInterruptsTheSketch)
+{
+    Bench bench(kSwitches);
+    EXPECT_EQ(bench.ask("s"), "0 1 0 ");
+    bench.hold_speed = 1.0;
+    bench.run(600);
+    EXPECT_EQ(bench.ask("s"), "1 0 1 ");
+    bench.hold_speed = -1.0;
+    bench.run(300);
+    EXPECT_EQ(bench.ask("s"), "0 1 2 ");
+}
+
+TEST(Switch, APressShorterThanThePeriodIsNotMissed)
+{
+    Bench bench(kSwitches, 100000);
+    bench.hold_speed = 25.0;
+    bench.run(21);  // 0,5 rad'ı 20. adımda geçer
+    bench.hold_speed = -25.0;
+    bench.run(10);
+    bench.hold_speed = 0.0;
+    EXPECT_GT(*std::max_element(bench.angles.begin(), bench.angles.end()), 0.5);
+    EXPECT_LT(bench.angles.back(), 0.5);
+    bench.send("s");
+    bench.run(200);
+    EXPECT_EQ(bench.ask(""), "0 1 2 ");
+}
+
+TEST(Button, TheTopicSetsThePin)
+{
+    Bench bench(kButton);
+    gz::transport::Node node;
+    auto publisher = node.Advertise<gz::msgs::Boolean>("/test/button");
+    EXPECT_EQ(bench.ask("b"), "0 ");
+    for (const bool level : {true, false}) {
+        gz::msgs::Boolean message;
+        message.set_data(level);
+        const std::string expected = level ? "1 " : "0 ";
+        std::string answer;
+        // İleti başka iş parçacığından gelir; ulaşana dek (en çok 5 s) sürdür
+        for (int i = 0; i < 100 && answer != expected; ++i) {
+            publisher.Publish(message);
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            answer = bench.ask("b");
+        }
+        EXPECT_EQ(answer, expected);
+    }
+}
+
+TEST(Led, GlowsAndPublishesStartingWithTheFirstLevel)
+{
+    Listener listener("/test/led");
+    Bench bench(kLed);
+    bench.run(100);
+    EXPECT_EQ(bench.glow.back(), 0.0);  // Açılışta söner
+    bench.send("L");
+    bench.run(100);
+    EXPECT_EQ(bench.glow.back(), 1.0);
+    bench.send("l");
+    bench.run(100);
+    EXPECT_EQ(bench.glow.back(), 0.0);
+    EXPECT_EQ(listener.wait(3), (std::vector<bool>{false, true, false}));
+}
+
+TEST(Led, ARelayNeedsNoVisual)
+{
+    Listener listener("/test/led");
+    Bench bench(changed(kLed, "<visual>led</visual>", ""));
+    bench.send("L");
+    bench.run(100);
+    EXPECT_EQ(bench.glow.back(), -1.0);
+    EXPECT_EQ(listener.wait(2), (std::vector<bool>{false, true}));
+}
+
+TEST(Components, RestartWithTheWorld)
+{
+    Bench bench(kMotor + kEncoder + kSwitches + kButton + kLed);
+    for (int i = 0; i < 3; ++i) {
+        bench.send("fL");
+        bench.run(500);
+        EXPECT_GT(bench.speeds.back(), 15.0);
+        EXPECT_EQ(bench.glow.back(), 1.0);
+        bench.reset();
+        bench.run(100);
+        EXPECT_EQ(bench.speeds.back(), 0.0);
+        EXPECT_EQ(bench.glow.back(), 0.0);
+        EXPECT_EQ(bench.ask("t"), count(0, 0));
+    }
+}
+
+TEST(Components, GazeboSurvivesAUsersFailingMotor)
+{
+    // LED, Gazebo'ya .so'da tanımlı bir nesne bırakmış olur
+    const std::string output =
+        error_of(kMotor + kLed + "<component type='Motor'><fail_at>50</fail_at></component>", 200);
+    EXPECT_NE(output.find("motor yandı"), std::string::npos) << output;
+    EXPECT_NE(output.find("MCU uygulaması çalışmıyor"), std::string::npos) << output;
+}
+
+TEST(Components, SayWhatIsWrongInTheSdf)
+{
+    expect_error(changed(kMotor, "<pwm>9</pwm>", ""), "HalzeboMotor: <pwm> eksik");
+    expect_error(changed(kMotor, "20.0", "0"), "<no_load_speed> sıfırdan büyük olmalı");
+    expect_error(changed(kMotor, "<joint>axle", "<joint>kol"),
+                 "modelde 'kol' eklemi yok. Modeldeki eklemler: fix, axle");
+    expect_error(changed(kEncoder, "1000", "-1"), "<ticks_per_rev> sıfırdan büyük olmalı");
+    expect_error(changed(kEncoder, "<b>3", "<b>2"), "pin 2: iki komponent birden yazıyor");
+    expect_error(changed(kSwitches, "<above>0.5</above>", ""), "tam olarak biri yazılmalı");
+    expect_error(changed(kSwitches, "<above>", "<below>1</below><above>"),
+                 "tam olarak biri yazılmalı");
+    expect_error(changed(kButton, "<topic>/test/button</topic>", ""), "<topic> eksik");
+    expect_error(changed(kLed, "<visual>led", "<visual>lamba"),
+                 "modelde 'lamba' görseli yok. Modeldeki görseller: led");
+    expect_error("<component type='HalzeboLed'><pin>13</pin></component>",
+                 "<visual> ya da <topic> yazılmalı");
+}
+
+}  // namespace

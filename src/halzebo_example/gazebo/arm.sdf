@@ -100,6 +100,39 @@
       <plugin filename="halzebo-system" name="halzebo::System">
         <config>halzebo.yaml</config>
         <serial>/tmp/halzebo-arm</serial>   <!-- kartın seri portu: cat /tmp/halzebo-arm -->
+
+        <!-- Karta takılı komponentler. Pin numaraları arm/arm.ino'nun kullandıklarıdır -->
+        <component type="HalzeboMotor">
+          <pwm>9</pwm>
+          <dir>8</dir>
+          <joint>arm_joint</joint>
+          <stall_torque>2.0</stall_torque>     <!-- Nm, dururken, tam gerilimde -->
+          <no_load_speed>6.0</no_load_speed>   <!-- rad/s, yüksüz, tam gerilimde -->
+          <max_torque>1.5</max_torque>         <!-- Nm, sürücünün akım sınırı -->
+        </component>
+        <component type="HalzeboEncoder">
+          <a>2</a>
+          <b>3</b>
+          <joint>arm_joint</joint>
+          <ticks_per_rev>4000</ticks_per_rev>
+        </component>
+        <component type="HalzeboLed">
+          <pin>13</pin>
+          <visual>led</visual>
+          <topic>/led</topic>                  <!-- gz topic -e -t /led -->
+        </component>
+
+        <!-- Sınır anahtarı ya da buton eklemek için:
+        <component type="HalzeboSwitch">
+          <pin>4</pin>
+          <joint>arm_joint</joint>
+          <above>1.5</above>                   kol 1.5 rad'ı geçince pin yükselir
+        </component>
+        <component type="HalzeboButton">
+          <pin>5</pin>
+          <topic>/button</topic>               gz topic -t /button -m gz.msgs.Boolean -p 'data: true'
+        </component>
+        -->
       </plugin>
     </model>
   </world>

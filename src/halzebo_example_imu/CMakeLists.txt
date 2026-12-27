@@ -7,11 +7,12 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(ament_cmake REQUIRED)
 find_package(halzebo_arduino REQUIRED)
+find_package(halzebo_components REQUIRED)
 
 # LIBRARIES gerçek kartta da kullanılır, DEVICES yalnızca simülasyondadır
 halzebo_add_sketch(${PROJECT_NAME} turntable
   LIBRARIES libraries/MPU6050_light
-  DEVICES gazebo/mpu6050.cpp)
+  DEVICES ${HALZEBO_COMPONENTS} gazebo/mpu6050.cpp)
 install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION lib)
 
 if(BUILD_TESTING)

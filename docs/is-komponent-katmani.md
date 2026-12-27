@@ -5,8 +5,9 @@ görmeden başlayabilmen için yazıldı.
 
 > **Durum:** [İlk adım](#ilk-adım-şimdi-yapılacak-iş) bitti: `board.hpp`, `component.hpp` ve
 > [`halzebo_example_l298n`](../src/halzebo_example_l298n). Kararları [`tasarim.md`](tasarim.md)'de, anlatımı
-> [`nasil-calisir.md`](nasil-calisir.md)'nin 5. bölümündedir. [Sonraki adımlar](#sonraki-adımlar) kullanıcının onayını
-> bekliyor. Aşağısı işin yapılmadan önceki tarifidir.
+> [`nasil-calisir.md`](nasil-calisir.md)'nin 5. bölümündedir. [Sonraki adımların](#sonraki-adımlar) 1. ve 3. maddesi de
+> bitti: hazır komponentler [`halzebo_components`](../src/halzebo_components)'te, `halzebo_example` ve `halzebo_example_imu`
+> SDF'e geçti. 2. madde (I2C) kullanıcının onayını bekliyor. Aşağısı işin yapılmadan önceki tarifidir.
 >
 > **Sonradan değişen karar:** kablolama artık C++ dosyasında değil, model dosyasındaki `<component type="...">`
 > elemanındadır; komponent alanlarını `configure()` içinde kendisi okur. Aşağıda C++ kablolama yazan yerler (3. sonraki
