@@ -95,6 +95,14 @@ void add_component(const char* type, const void* sdf, std::uint64_t model, void*
 }
 
 void finish_components() { state().finished = true; }
+bool components_finished() { return state().finished; }
+
+void keep_error(std::exception_ptr error)
+{
+    if (!state().callback_error) {
+        state().callback_error = std::move(error);
+    }
+}
 
 void update_components(void* ecm)
 {
@@ -184,14 +192,7 @@ void set(std::uint8_t number, double duty)
         if (pin->number_ != number || !pin->on_change_ || pin == state().writers[number]) {
             continue;
         }
-        try {
-            pin->on_change_(change);
-        } catch (...) {
-            // Burası kodun yığını olabilir, istisna oradan eklentiye geçemez
-            if (!state().callback_error) {
-                state().callback_error = std::current_exception();
-            }
-        }
+        guarded([&] { pin->on_change_(change); });
     }
 }
 

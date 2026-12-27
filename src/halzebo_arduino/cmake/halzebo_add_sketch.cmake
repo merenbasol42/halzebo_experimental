@@ -11,9 +11,8 @@
 # LIBRARIES: indirilmiş Arduino kitaplıklarının klasörleri; kaynakları src/ altında ya da
 # doğrudan klasörün içinde olabilir.
 #
-# DEVICES: karta takılı komponentlerin simüle karşılıkları: pinle bağlananlar halzebo/component.hpp,
-# I2C çipleri halzebo/i2c_device.hpp ile yazılır. Gazebo'ya bağlanırlar;
-# sketch'in klasörünün dışında tutun ki gerçek kart için derlenmesinler.
+# DEVICES: karta takılı komponentlerin simüle karşılıkları, halzebo/component.hpp ile yazılır.
+# Gazebo'ya bağlanırlar; sketch'in klasörünün dışında tutun ki gerçek kart için derlenmesinler.
 set(_halzebo_arduino_dir "${CMAKE_CURRENT_LIST_DIR}/..")
 
 function(halzebo_add_sketch name folder)

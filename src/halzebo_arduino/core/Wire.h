@@ -1,6 +1,6 @@
 /// @file Wire.h
-/// @brief I2C hattı. Sketch ve kitaplıklar bunu gerçek karttaki gibi görür. Hatta takılı aygıtları
-///        proje kendisi yazar: halzebo/i2c_device.hpp.
+/// @brief I2C hattı. Sketch ve kitaplıklar bunu gerçek karttaki gibi görür. Hatta takılı
+///        komponentleri proje kendisi yazar: halzebo/i2c.hpp.
 ///
 /// Uno'nunki gibi bir seferde en çok 32 bayt taşır ve setClock() hızında sürer: 100 kHz'de 14 bayt
 /// okumak 1,5 ms'dir. Kart yalnızca denetleyicidir; Wire.begin(adres) ve onRequest() derlenmez.
@@ -32,10 +32,10 @@ public:
     }
 
     void beginTransmission(uint8_t address);
-    /// 0: tamam, 1: 32 bayttan uzun, 2: adreste aygıt yok, 3: aygıt veriyi geri çevirdi,
+    /// 0: tamam, 1: 32 bayttan uzun, 2: adreste komponent yok, 3: komponent veriyi geri çevirdi,
     /// 4: Wire.begin() çağrılmamış
     uint8_t endTransmission(bool stop = true);
-    /// Okunan bayt sayısını döndürür; adreste aygıt yoksa 0
+    /// Okunan bayt sayısını döndürür; adreste komponent yoksa 0
     size_t requestFrom(uint8_t address, size_t size, bool stop = true);
 
     size_t write(uint8_t byte) override;

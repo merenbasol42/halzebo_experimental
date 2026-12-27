@@ -1,5 +1,5 @@
 /// @file component.hpp
-/// @brief Karta takılan komponenti yazmak için: motor sürücüsü, enkoder, anahtar, LED...
+/// @brief Karta takılan komponenti yazmak için: motor sürücüsü, enkoder, anahtar, sensör...
 ///
 /// Komponent iki yanı birleştirir: kartın pinleri halzebo::board'dan, robotun eklemleri Gazebo'nun
 /// kendi arayüzünden (gz::sim) gelir. Eklemi, pini yüksekken sabit torkla iten bir komponent:
@@ -27,6 +27,8 @@
 /// Karta, model dosyasında Halzebo'nun <plugin>'i içinde takılır; her <component> ayrı bir nesnedir:
 ///
 ///     <component type="Pusher"> <pin>4</pin> <joint>arm_joint</joint> </component>
+///
+/// I2C ve SPI çipleri de komponenttir; uçları halzebo/i2c.hpp ve halzebo/spi.hpp'dedir.
 ///
 /// Dosya halzebo_add_sketch'e DEVICES ile verilir. Kod onu görmez, gerçek karta gitmez.
 
@@ -92,6 +94,9 @@ T required(const sdf::Element& sdf, const std::string& name)
         if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
             std::istringstream stream(text->GetAsString());
             stream.imbue(std::locale::classic());
+            if (std::is_integral_v<T> && stream.str().find("0x") != std::string::npos) {
+                stream >> std::hex;  // I2C adresleri: 0x68
+            }
             valid = (stream >> value) && (stream >> std::ws).eof();
         } else {
             valid = text->template Get<T>(value);

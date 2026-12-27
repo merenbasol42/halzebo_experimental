@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <exception>
 #include <memory>
 
 namespace halzebo {
@@ -31,7 +32,24 @@ void add_component(const char* type, const void* sdf, std::uint64_t model, void*
 
 /// Bütün komponentler eklenince çağrılır; bundan sonra pin takılamaz
 void finish_components();
+/// Pinleri ve hatları takma zamanı geçti mi?
+bool components_finished();
 void update_components(void* ecm);
+
+/// Sonraki update_components()'te atılacak istisna; ilki saklanır
+void keep_error(std::exception_ptr error);
+
+/// Komponentin, kod çalışırken çağrılan işlevi için: orası kodun yığınıdır, istisna oradan
+/// eklentiye geçemez, saklanır.
+template <typename Call>
+void guarded(const Call& call)
+{
+    try {
+        call();
+    } catch (...) {
+        keep_error(std::current_exception());
+    }
+}
 
 namespace board {
 

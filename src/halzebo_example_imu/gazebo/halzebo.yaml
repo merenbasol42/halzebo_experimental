@@ -1,4 +1,4 @@
-# Karta takılı komponentler burada değil: motor turntable.sdf'te, MPU6050 mpu6050.cpp'nin sonunda.
+# Karta takılı komponentler burada değil: turntable.sdf'tedir.
 
 app: libhalzebo_example_imu.so
 period_us: 1000

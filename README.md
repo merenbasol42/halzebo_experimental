@@ -7,8 +7,8 @@ katmanı) ve Gazebo kelimelerinin birleşiminden gelir; HAL olarak Arduino'yu ku
 
 > **Durum:** Erken deneme. Bu repo Halzebo'nun geliştirildiği çalışma alanıdır, kendi reposu değildir.
 >
-> - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder ve anahtar okuyor, LED yakıyor, seri porttan haberleşiyor. Kendi komponentinizi (motor sürücüsü, sensör, I2C çipi) yazabiliyorsunuz. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
-> - **Henüz yok:** gerçek motorlarla deneme, `analogRead`, `Servo`, SPI aygıtları, aynı kodu birden çok robotta çalıştırma.
+> - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder ve anahtar okuyor, LED yakıyor, seri porttan haberleşiyor. Kendi komponentinizi (motor sürücüsü, sensör, I2C ya da SPI çipi) yazabiliyorsunuz. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
+> - **Henüz yok:** gerçek motorlarla deneme, `analogRead`, `Servo`, ikinci bir seri port (`Serial1`), aynı kodu birden çok robotta çalıştırma.
 
 ## 5 dakikada başla
 
@@ -151,8 +151,8 @@ find_package(halzebo_components REQUIRED)
 halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS})
 ```
 
-Listede olmayan sürücü ya da sensör için [kendi komponentinizi](#kendi-komponentiniz), I2C çipi için
-[kendi I2C aygıtınızı](#kendi-i2c-aygıtınız) yazarsınız.
+Listede olmayan sürücü ya da sensör için [kendi komponentinizi](#kendi-komponentiniz) yazarsınız; bu,
+[I2C ya da SPI çipi](#i2c-ve-spi-komponenti) de olabilir.
 
 Kod simülasyon saatiyle çalışır: beklerken Gazebo ilerler, sonuç bilgisayarın hızına bağlı değildir. Bilinmesi
 gerekenler:
@@ -221,46 +221,51 @@ Pin değişince haber almak (step motor) ve pine yazmak (enkoder, anahtar) için
 [nasil-calisir.md, 5. bölüm](docs/nasil-calisir.md#5-komponent-eklemek). L298N örneği gerçek sürücü ve motorla henüz
 denenmedi.
 
-## Kendi I2C aygıtınız
+## I2C ve SPI komponenti
 
-Halzebo kartın donanımını sağlar; karta takılan çipi proje yazar. Çip, Gazebo'dan ölçtüğünü yazmaçlarına koyan
-bir sınıftır:
+Bir I2C ya da SPI çipi de aynı `halzebo::Component`'tir; içinde pin yerine hattın ucu durur. Çoğu çip bir yazmaç
+tablosudur: komponent Gazebo'dan ölçtüğünü yazmaçlara koyar, gerisini Halzebo taşır.
 
 ```cpp
-// gazebo/tmp102.cpp
-#include "halzebo/i2c_device.hpp"
+// gazebo/tmp102.cpp: hep 25 derece gösteren sıcaklık sensörü
+#include "halzebo/component.hpp"
+#include "halzebo/i2c.hpp"
 
-class SimulatedTmp102 : public halzebo::I2cRegisters {
-public:
-    // Açılışta ve sketch her sürdürülmeden önce çağrılır
-    void update(gz::sim::EntityComponentManager&, const gz::sim::Model&) override
+class Tmp102 : public halzebo::Component {
+    void configure(const sdf::Element& sdf, const gz::sim::Model&,
+                   gz::sim::EntityComponentManager&) override
     {
-        set_be16(0x00, 25.0 * 256);   // 0 numaralı yazmaç: sıcaklık, yüksek bayt önce
+        registers_.connect(halzebo::required<int>(sdf, "address"));
+        registers_.set_be16(0x00, 25.0 * 256);   // 0 numaralı yazmaç: sıcaklık, yüksek bayt önce
     }
+    halzebo::board::I2cRegisters registers_;
 };
-static halzebo::I2cConnection<SimulatedTmp102> sensor{0x48};   // adresi
+HALZEBO_COMPONENT(Tmp102)
 ```
 
-```cmake
-halzebo_add_sketch(${PROJECT_NAME} my_sketch DEVICES ${HALZEBO_COMPONENTS} gazebo/tmp102.cpp)
+```xml
+<component type="Tmp102"> <address>0x48</address> </component>
 ```
 
-Sketch bunu bilmez: `Wire` ya da çipin hazır kitaplığıyla, gerçek çipten okur gibi okur. Bütün bir örnek
-[`halzebo_example_imu`](src/halzebo_example_imu)'dur: simüle MPU6050
-([`mpu6050.cpp`](src/halzebo_example_imu/gazebo/mpu6050.cpp)) ve onu hazır bir kitaplıkla okuyarak tabla döndüren
-sketch:
+SPI'da adres yerine seçme pini vardır: `#include "halzebo/spi.hpp"`, `halzebo::board::SpiRegisters` ve `<cs>10</cs>`.
 
-```bash
-colcon build --symlink-install --packages-up-to halzebo_example_imu && source install/setup.bash
-gz sim -r src/halzebo_example_imu/gazebo/turntable.sdf   # ölçülenler: cat /tmp/halzebo-turntable
-```
+Kod bunu bilmez: `Wire`, `SPI` ya da çipin hazır kitaplığıyla, gerçek çiple konuşur gibi konuşur. Çalışan iki örnek vardır:
 
-- **Yazmaçları çipin veri sayfasından alın.** Hiç `set` edilmemiş yazmaca dokunan sketch için terminale bir uyarı yazılır.
-- **Yazınca ya da okununca bir şey olan yazmaçlar** (sıfırlama biti gibi) için `on_write` ve `on_read`'i ezin.
-- **Yazmaç düzenine uymayan çipler** `halzebo::I2cDevice`'tan türer, ham baytları `write` ve `read` ile işler.
-- **Hattın süresi sayılır.** 100 kHz'de 14 bayt okumak 1,5 ms sürer, `loop()` simülasyonda da yavaşlar.
-- **Veri sayfasını yanlış anlarsanız** aynı hata hem sketch'te hem simüle çipte olabilir ve simülasyon bunu göstermez.
-  Sketch'te hazır kitaplık kullanmak bu olasılığı azaltır.
+| Örnek | Ne yapar? | Açmak için |
+|---|---|---|
+| [`halzebo_example_imu`](src/halzebo_example_imu) | I2C: MPU6050'yi hazır bir kitaplıkla okuyup tablayı sabit hızda döndürür ([`mpu6050.cpp`](src/halzebo_example_imu/gazebo/mpu6050.cpp)) | `gz sim -r src/halzebo_example_imu/gazebo/turntable.sdf` |
+| [`halzebo_example_spi`](src/halzebo_example_spi) | SPI: kolun açısını, MCP3008 çeviricisine takılı potansiyometreden okur ([`mcp3008.cpp`](src/halzebo_example_spi/gazebo/mcp3008.cpp)) | `gz sim -r src/halzebo_example_spi/gazebo/arm.sdf` |
+
+Önce `colcon build --symlink-install && source install/setup.bash`. Yazdıkları: `cat /tmp/halzebo-turntable`,
+`cat /tmp/halzebo-spi`.
+
+- **Yazmaçları çipin veri sayfasından alın.** Hiç `set` edilmemiş yazmaca dokunan kod için terminale bir uyarı yazılır.
+- **Hattın süresi sayılır.** 100 kHz I2C'de 14 bayt okumak 1,5 ms sürer, `loop()` simülasyonda da yavaşlar.
+- **Veri sayfasını yanlış anlarsanız** aynı hata hem kodda hem komponentte olabilir ve simülasyon bunu göstermez.
+  Kodda hazır kitaplık kullanmak bu olasılığı azaltır.
+
+Sıfırlama biti gibi özel yazmaçlar, yazmacı olmayan çipler ve I2C'li motor için:
+[nasil-calisir.md, 6. bölüm](docs/nasil-calisir.md#6-i2c-ve-spi-komponenti-nasıl-yazılır).
 
 ## Arduino'suz yol: `hal.hpp`
 

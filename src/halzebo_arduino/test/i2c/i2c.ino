@@ -1,5 +1,4 @@
 // test_i2c.cc'nin sketch'i. Seri porttan gelen tek harflik komutla bir denemeyi başlatır.
-#include <SPI.h>
 #include <Wire.h>
 
 const int CHIP = 0x48;
@@ -60,7 +59,7 @@ void runCommand(int command) {
       Wire.readBytes(text, 3);
       Serial.println(text);
       Wire.beginTransmission(ECHO);
-      Wire.write(0);  // bu aygıt sıfırı kabul etmez
+      Wire.write(0);  // bu komponent sıfırı kabul etmez
       report("ret", Wire.endTransmission());
       break;
     }
@@ -77,9 +76,10 @@ void runCommand(int command) {
       report("tasma", Wire.endTransmission());
       report("istenen", Wire.requestFrom(ECHO, 40));
       break;
-    case 's':  // SPI'ya aygıt takılamaz
-      report("bos", SPI.transfer(1));
-      report("bos", SPI.transfer(1));
+    case '!':
+      Wire.beginTransmission(ECHO);
+      Wire.write('!');
+      Wire.endTransmission();
       break;
     case 't':  // 100 kHz'de 137 bit
       Wire.setClock(100000);

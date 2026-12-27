@@ -106,7 +106,10 @@
         <config>halzebo.yaml</config>
         <serial>/tmp/halzebo-turntable</serial>   <!-- kartın seri portu -->
 
-        <!-- MPU6050 burada değil, mpu6050.cpp'nin sonunda takılır -->
+        <component type="Mpu6050">             <!-- mpu6050.cpp -->
+          <address>0x68</address>
+          <link>table</link>
+        </component>
         <component type="HalzeboMotor">
           <pwm>5</pwm>
           <dir>4</dir>

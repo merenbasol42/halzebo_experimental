@@ -1,5 +1,5 @@
 /// @file wire.cpp
-/// @brief I2C hattı: sketch'in baytlarını adresteki simüle aygıta iletir, hattın süresini sayar.
+/// @brief I2C hattı: sketch'in baytlarını adresteki komponente iletir, hattın süresini sayar.
 
 #include "Wire.h"
 
@@ -9,16 +9,14 @@
 #include <stdexcept>
 #include <string>
 
-#include "halzebo/i2c_bus.hpp"
+#include "halzebo/component_port.hpp"
+#include "halzebo/i2c.hpp"
 
 TwoWire Wire;
 
 namespace {
 
-// Aygıtlar genel nesnelerdir ve kurulma sıraları belli değildir; bunlar onlardan önce hazırdır
-halzebo::I2cPort* devices[128];
-int wrong_address = -1;
-int shared_address = -1;
+halzebo::board::I2c* devices[128];
 bool missing_reported = false;
 
 std::string hex(int address)
@@ -30,18 +28,18 @@ std::string hex(int address)
 
 /// Kitaplıkların çoğu yalnızca "bulunamadı" der; nedeni bir kez yazılır, adres tarayanlar için
 /// yinelenmez.
-halzebo::I2cPort* device_at(std::uint8_t address)
+halzebo::board::I2c* device_at(std::uint8_t address)
 {
-    halzebo::I2cPort* device = address < 128 ? devices[address] : nullptr;
+    auto* device = address < 128 ? devices[address] : nullptr;
     if (!device && !missing_reported) {
         missing_reported = true;
         std::string connected;
-        for (const halzebo::I2cPort* other : devices) {
+        for (const auto* other : devices) {
             if (other) {
-                connected += (connected.empty() ? "" : ", ") + hex(other->address);
+                connected += (connected.empty() ? "" : ", ") + hex(other->address());
             }
         }
-        std::fprintf(stderr, "[halzebo] I2C: %s adresinde aygıt yok (takılı olanlar: %s).\n",
+        std::fprintf(stderr, "[halzebo] I2C: %s adresinde komponent yok (takılı olanlar: %s).\n",
                      hex(address).c_str(), connected.empty() ? "yok" : connected.c_str());
     }
     return device;
@@ -51,37 +49,76 @@ halzebo::I2cPort* device_at(std::uint8_t address)
 
 namespace halzebo {
 
-void connect_i2c(int address, I2cPort& device)
+namespace board {
+
+void I2c::connect(int address)
 {
     if (address < 0x08 || address > 0x77) {
-        wrong_address = address;
-    } else if (devices[address]) {
-        shared_address = address;
-    } else {
-        device.address = static_cast<std::uint8_t>(address);
-        devices[address] = &device;
-    }
-}
-
-void check_i2c()
-{
-    if (wrong_address != -1) {
-        throw std::runtime_error("I2C adresi " + hex(wrong_address) +
+        throw std::runtime_error("I2C adresi " + hex(address) +
                                  " olamaz; 7 bitliktir, 0x08 ile 0x77 arasındadır");
     }
-    if (shared_address != -1) {
-        throw std::runtime_error("I2C adresi " + hex(shared_address) + " iki aygıta verilmiş");
+    if (address_ != -1) {
+        throw std::runtime_error("bu I2C ucu zaten " + hex(address_) + " adresinde takılı");
+    }
+    if (components_finished()) {
+        throw std::runtime_error("I2C " + hex(address) + ": configure() içinde takılmalı");
+    }
+    if (devices[address]) {
+        throw std::runtime_error("I2C adresi " + hex(address) + " iki komponente verilmiş");
+    }
+    address_ = address;
+    devices[address] = this;
+}
+
+I2c::~I2c()
+{
+    if (address_ != -1) {
+        devices[address_] = nullptr;
     }
 }
 
-void update_i2c(void* ecm, std::uint64_t model)
+bool I2c::write(const std::uint8_t* data, std::size_t size)
 {
-    for (I2cPort* device : devices) {
-        if (device) {
-            device->update_from(ecm, model);
-        }
+    bool accepted = true;
+    if (on_write_) {
+        guarded([&] { accepted = on_write_(data, size); });
+    }
+    return accepted;
+}
+
+void I2c::read(std::uint8_t* data, std::size_t size)
+{
+    std::memset(data, 0xFF, size);
+    if (on_read_) {
+        guarded([&] { on_read_(data, size); });
     }
 }
+
+I2cRegisters::I2cRegisters()
+{
+    i2c_.on_write([this](const std::uint8_t* data, std::size_t size) {
+        if (size > 0) {
+            next_ = data[0];
+        }
+        for (std::size_t i = 1; i < size; ++i) {
+            store(next_++, data[i]);
+        }
+        return true;
+    });
+    i2c_.on_read([this](std::uint8_t* data, std::size_t size) {
+        for (std::size_t i = 0; i < size; ++i) {
+            data[i] = fetch(next_++, values());
+        }
+    });
+}
+
+void I2cRegisters::connect(int address)
+{
+    i2c_.connect(address);
+    name_ = "I2C " + hex(address);
+}
+
+}  // namespace board
 
 /// Adresle birlikte her bayt 9 bittir (sonuncusu onay); başlangıç ve bitiş birer bit sayılır.
 void TwoWire::spend_bytes(size_t count) const
@@ -121,7 +158,7 @@ uint8_t TwoWire::endTransmission(bool)
     if (overflow_) {
         return 1;
     }
-    I2cPort* device = device_at(address_);
+    board::I2c* device = device_at(address_);
     if (!device) {
         spend_bytes(0);
         return 2;
@@ -134,7 +171,7 @@ uint8_t TwoWire::endTransmission(bool)
 size_t TwoWire::requestFrom(uint8_t address, size_t size, bool)
 {
     received_count_ = received_next_ = 0;
-    I2cPort* device = begun_ ? device_at(address) : nullptr;
+    board::I2c* device = begun_ ? device_at(address) : nullptr;
     if (!device) {
         spend_bytes(0);
         return 0;

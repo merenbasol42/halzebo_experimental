@@ -1,4 +1,4 @@
-/// Wire ve simüle I2C aygıtları.
+/// Wire ve ona takılan komponentler.
 
 #include <stdexcept>
 #include <string>
@@ -9,10 +9,16 @@
 
 namespace {
 
+std::string component(const std::string& type, const std::string& address)
+{
+    return "<component type='" + type + "'><address>" + address + "</address></component>";
+}
+
 class I2c : public testing::Test {
 protected:
     void SetUp() override
     {
+        plugin.components = component("Chip", "0x48") + component("Echo", "80");  // 0x50
         ASSERT_NO_FATAL_FAILURE(plugin.start(TEST_SKETCH));
         plugin.run(20);
     }
@@ -63,7 +69,7 @@ TEST_F(I2c, RegistersMayActWhenWrittenOrRead)
 TEST_F(I2c, UnknownRegisterIsReportedOnce)
 {
     EXPECT_EQ(ask('u'), "bos 0\r\nbos 0\r\n");
-    EXPECT_NE(warnings.find("0x48: sketch 0x77 yazmacını okudu"), std::string::npos) << warnings;
+    EXPECT_NE(warnings.find("0x48: kod 0x77 yazmacını okudu"), std::string::npos) << warnings;
     EXPECT_EQ(warning_count(), 1);
 }
 
@@ -75,16 +81,20 @@ TEST_F(I2c, DeviceMayHandleRawBytes)
 TEST_F(I2c, MissingDeviceIsReportedOnce)
 {
     EXPECT_EQ(ask('n'), "yok 2\r\nyok 2\r\nistenen 0\r\n");
-    EXPECT_NE(warnings.find("0x10 adresinde aygıt yok (takılı olanlar: 0x48, 0x50)"),
+    EXPECT_NE(warnings.find("0x10 adresinde komponent yok (takılı olanlar: 0x48, 0x50)"),
               std::string::npos) << warnings;
     EXPECT_EQ(warning_count(), 1);
 }
 
-TEST_F(I2c, SpiIsAnEmptyBus)
+TEST_F(I2c, ComponentErrorsStopTheSketch)
 {
-    EXPECT_EQ(ask('s'), "bos 255\r\nbos 255\r\n");
-    EXPECT_NE(warnings.find("SPI"), std::string::npos);
-    EXPECT_EQ(warning_count(), 1);
+    try {
+        ask('!');
+        FAIL() << "hata atılmadı";
+    } catch (const std::runtime_error& error) {
+        testing::internal::GetCapturedStderr();
+        EXPECT_STREQ(error.what(), "yankı bozuldu");
+    }
 }
 
 TEST_F(I2c, CarriesAtMost32Bytes) { EXPECT_EQ(ask('o'), "tasma 1\r\nistenen 32\r\n"); }
@@ -94,11 +104,12 @@ TEST_F(I2c, TransferTakesAsLongAsItsBits)
     EXPECT_EQ(ask('t'), "sure 1380\r\n");  // 1370 us hat, 10 us saati okumak
 }
 
-std::string wiring_error(const char* sketch)
+std::string wiring_error(const std::string& components)
 {
     FakePlugin plugin;
+    plugin.components = components;
     try {
-        plugin.start(sketch);
+        plugin.start(TEST_SKETCH);
     } catch (const std::runtime_error& error) {
         return error.what();
     }
@@ -107,8 +118,11 @@ std::string wiring_error(const char* sketch)
 
 TEST(I2cWiring, RejectsImpossibleAddresses)
 {
-    EXPECT_EQ(wiring_error(TEST_CLASH), "I2C adresi 0x50 iki aygıta verilmiş");
-    EXPECT_NE(wiring_error(TEST_WRONG).find("0xD0 olamaz"), std::string::npos);
+    EXPECT_EQ(wiring_error(component("Chip", "0x50") + component("Echo", "0x50")),
+              "Echo: I2C adresi 0x50 iki komponente verilmiş");
+    EXPECT_NE(wiring_error(component("Chip", "0xD0")).find("Chip: I2C adresi 0xD0 olamaz"),
+              std::string::npos);
+    EXPECT_EQ(wiring_error(component("Chip", "0x4G")), "Chip: <address> okunamadı: '0x4G'");
 }
 
 }  // namespace

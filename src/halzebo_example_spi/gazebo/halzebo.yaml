@@ -1,0 +1,4 @@
+# Karta takılı komponentler burada değil, arm.sdf'tedir.
+
+app: libhalzebo_example_spi.so
+period_us: 1000

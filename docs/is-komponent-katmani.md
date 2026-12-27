@@ -5,9 +5,9 @@ görmeden başlayabilmen için yazıldı.
 
 > **Durum:** [İlk adım](#ilk-adım-şimdi-yapılacak-iş) bitti: `board.hpp`, `component.hpp` ve
 > [`halzebo_example_l298n`](../src/halzebo_example_l298n). Kararları [`tasarim.md`](tasarim.md)'de, anlatımı
-> [`nasil-calisir.md`](nasil-calisir.md)'nin 5. bölümündedir. [Sonraki adımların](#sonraki-adımlar) 1. ve 3. maddesi de
+> [`nasil-calisir.md`](nasil-calisir.md)'nin 5. bölümündedir. [Sonraki adımların](#sonraki-adımlar) hepsi
 > bitti: hazır komponentler [`halzebo_components`](../src/halzebo_components)'te, `halzebo_example` ve `halzebo_example_imu`
-> SDF'e geçti. 2. madde (I2C) kullanıcının onayını bekliyor. Aşağısı işin yapılmadan önceki tarifidir.
+> SDF'e geçti. I2C de `Component` ve `board` altına alındı, SPI eklendi; `i2c_device.hpp` ve `i2c_bus.hpp` kalktı. Aşağısı işin yapılmadan önceki tarifidir.
 >
 > **Sonradan değişen karar:** kablolama artık C++ dosyasında değil, model dosyasındaki `<component type="...">`
 > elemanındadır; komponent alanlarını `configure()` içinde kendisi okur. Aşağıda C++ kablolama yazan yerler (3. sonraki
@@ -109,8 +109,8 @@ Tek bir `board::Pin` tipi önerildi; `InputPin` ve `OutputPin` ayrımı yok, ç�
   yalnızca `period_us`'de bir çağrılır, her fizik adımı için yeni bir çağrı gerekir. Yapı değişirse `HALZEBO_BIND`
   sayısını artır; `HALZEBO_APP` ([`gazebo_hal.hpp`](../src/halzebo/include/halzebo/gazebo_hal.hpp), `tamr` kullanır) ve
   testlerdeki [`fake_plugin.hpp`](../src/halzebo_arduino/test/fake_plugin.hpp) da aynı tabloyu doldurur.
-- **Örnek alınacak kalıp I2C'dir:** [`i2c_device.hpp`](../src/halzebo_arduino/core/halzebo/i2c_device.hpp) ve
-  [`i2c_bus.hpp`](../src/halzebo_arduino/core/halzebo/i2c_bus.hpp). Komponent genel nesnedir, kendini açılışta kaydeder;
+- **Örnek alınacak kalıp I2C'dir:** `i2c_device.hpp` ve
+  `i2c_bus.hpp`. Komponent genel nesnedir, kendini açılışta kaydeder;
   hatalı kayıt sonradan, anlaşılır bir iletiyle bildirilir. Gazebo'ya bağımlı kısım ayrı dosyadadır.
 - **Derleme:** komponent dosyaları `halzebo_add_sketch(... DEVICES dosya.cpp)` ile yalnızca simülasyonda derlenir.
 

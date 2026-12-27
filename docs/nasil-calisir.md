@@ -8,7 +8,7 @@ Kurulum için [README](../README.md), kararların nedenleri için [tasarim.md](t
 3. [Dönüş yolu: enkoder](#3-dönüş-yolu-enkoder)
 4. [Zaman nasıl akar?](#4-zaman-nasıl-akar)
 5. [Komponent eklemek](#5-komponent-eklemek)
-6. [I2C komponenti nasıl yazılır?](#6-i2c-komponenti-nasıl-yazılır)
+6. [I2C ve SPI komponenti nasıl yazılır?](#6-i2c-ve-spi-komponenti-nasıl-yazılır)
 7. [Baştan sona bir örnek: sınır anahtarı](#7-baştan-sona-bir-örnek-sınır-anahtarı)
 8. [Aynı kod gerçek karta nasıl gidiyor?](#8-aynı-kod-gerçek-karta-nasıl-gidiyor)
 9. [Bütün sistem, katman katman](#9-bütün-sistem-katman-katman)
@@ -61,7 +61,7 @@ Gazebo tarafında bilmeniz gereken tek kelime **eklem**dir: robotun dönen ya da
 bilmez. Bildiği "bu ekleme şu kadar tork uygula" ve "bu eklem şu an hangi açıda" gibi şeylerdir. **Halzebo'nun işi, pin
 dilini eklem diline çevirmektir.**
 
-> Kaynak kodda ve öbür belgelerde komponente yer yer "aygıt" (`DEVICES`, `I2cDevice`) denir. Aynı şeydir.
+> Kaynak kodda ve öbür belgelerde komponente yer yer "aygıt" (`DEVICES`) denir. Aynı şeydir.
 
 ## 2. Bir PWM'in yolculuğu
 
@@ -282,7 +282,7 @@ sürdüğünü Halzebo belirler:
 | `loop()`'un bir turu | 10 µs, artı içindekiler |
 | `digitalWrite()`, `analogWrite()`, hesaplar | 0 |
 | `Serial.print()` | 64 baytlık tampon dolana kadar 0, sonra baud hızında bekletir |
-| `Wire` | Hattın hızına göre: 100 kHz'de 14 bayt okumak yaklaşık 1,5 ms |
+| `Wire`, `SPI` | Hattın hızına göre: 100 kHz I2C'de 14 bayt okumak yaklaşık 1,5 ms, 1 MHz SPI'da 0,1 ms |
 
 İki sonucu akılda tutun:
 
@@ -315,9 +315,9 @@ HalzeboLed"]
     Q -->|"Başka biçimde pinlerle
 L298N, step motor..."| P["Sizin C++ sınıfınız
 halzebo::Component"]
-    Q -->|"I2C"| D["Sizin C++ sınıfınız
-halzebo::I2cRegisters"]
-    Q -->|"Analog, SPI, CAN"| N["Henüz yok"]
+    Q -->|"I2C ya da SPI"| D["Sizin C++ sınıfınız
+halzebo::Component"]
+    Q -->|"Analog, CAN"| N["Henüz yok"]
 
     classDef hazir fill:#fff3bf,stroke:#e67700,color:#212529
     classDef cpp fill:#d0ebff,stroke:#1971c2,color:#212529
@@ -357,7 +357,7 @@ find_package(halzebo_components REQUIRED)
 halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS})
 ```
 
-**Öbürlerini siz yazarsınız.** Pinle bağlananlar hemen aşağıda, I2C çipleri sonraki bölümdedir. Hazır olanların
+**Öbürlerini siz yazarsınız.** Pinle bağlananlar hemen aşağıda, I2C ve SPI çipleri sonraki bölümdedir. Hazır olanların
 ayrıcalığı yoktur, sizin kullanacağınız araçla yazılmışlardır. Birini biraz değiştirmek isterseniz dosyasını projenize
 kopyalayıp sınıfın adını değiştirin.
 
@@ -365,7 +365,7 @@ kopyalayıp sınıfın adını değiştirin.
 > Hâlâ çalışırlar; L298N örneğinin enkoderi ve LED'i de oradadır. Bir pin ya YAML'da ya bir komponentte olabilir,
 > ikisinde birden olamaz.
 
-**Henüz eklenemeyenler:** analog sensör (`analogRead`), `Servo`, SPI, CAN ya da ikinci bir seri port kullananlar. Bunlar
+**Henüz eklenemeyenler:** analog sensör (`analogRead`), `Servo`, CAN ya da ikinci bir seri port kullananlar. Bunlar
 kartın özellikleridir, önce sanal karta eklenmeleri gerekir.
 
 ### Kendi pin komponentiniz: L298N
@@ -510,9 +510,9 @@ Aynı kod Uno ve ESP32-S3 için derlendi, ama gerçek L298N ve motorla hiç dene
   (1 ms) sonra uygular.
 - **Eklemin konumu ve hızı ilk `update()`'te henüz boştur.** Gazebo onları ilk fizik adımında hesaplar.
 
-## 6. I2C komponenti nasıl yazılır?
+## 6. I2C ve SPI komponenti nasıl yazılır?
 
-Bir I2C çipini, içinde numaralı kutular olan bir dolap gibi düşünün. Bu kutulara **yazmaç** denir. Kod kutulara sayı
+I2C ya da SPI ile konuşan bir çipi, içinde numaralı kutular olan bir dolap gibi düşünün. Bu kutulara **yazmaç** denir. Kod kutulara sayı
 yazar ya da kutulardan sayı okur, konuşma bundan ibarettir. Hangi kutuda ne olduğunu çipin veri sayfası söyler.
 
 Komponenti yazmak, bu dolabı Gazebo'ya bağlamaktır:
@@ -539,27 +539,34 @@ eklemler, gövdeler"]
     class G gz
 ```
 
-Siz yalnızca `update()` işlevini yazarsınız. Halzebo onu her `period_us`'de bir, koddan hemen önce çağırır. İçinde iki
-yönden birine gidersiniz:
+Çip de öbürleri gibi bir `halzebo::Component`'tir: `configure()` açılışta bir kez, `update()` her fizik adımında, koddan
+hemen önce çağrılır. Yalnızca pinin yerini yazmaç tablosu alır. `update()` içinde iki yönden birine gidersiniz:
 
-- **Sensörse** Gazebo'dan ölç, yazmaca koy: `set(...)`
-- **Motorsa** yazmacı oku, Gazebo'ya uygula: `get(...)`
+- **Sensörse** Gazebo'dan ölç, yazmaca koy: `registers_.set(...)`
+- **Motorsa** yazmacı oku, Gazebo'ya uygula: `registers_.get(...)`
 
 ### Sensör örneği
 
 Hep 25 derece gösteren bir TMP102 sıcaklık sensörü. Gazebo'da sıcaklık olmadığı için değer sabittir:
 
 ```cpp
-#include "halzebo/i2c_device.hpp"
+#include "halzebo/component.hpp"
+#include "halzebo/i2c.hpp"
 
-class SimulatedTmp102 : public halzebo::I2cRegisters {
-public:
-    void update(gz::sim::EntityComponentManager&, const gz::sim::Model&) override
+class Tmp102 : public halzebo::Component {
+    void configure(const sdf::Element& sdf, const gz::sim::Model&,
+                   gz::sim::EntityComponentManager&) override
     {
-        set_be16(0x00, 25.0 * 256);   // 0 numaralı yazmaç: sıcaklık, yüksek bayt önce
+        registers_.connect(halzebo::required<int>(sdf, "address"));
+        registers_.set_be16(0x00, 25.0 * 256);   // 0 numaralı yazmaç: sıcaklık, yüksek bayt önce
     }
+    halzebo::board::I2cRegisters registers_;
 };
-static halzebo::I2cConnection<SimulatedTmp102> sensor{0x48};   // 0x48 adresine tak
+HALZEBO_COMPONENT(Tmp102)
+```
+
+```xml
+<component type="Tmp102"> <address>0x48</address> </component>
 ```
 
 Gazebo'dan gerçekten ölçen örnek [`mpu6050.cpp`](../src/halzebo_example_imu/gazebo/mpu6050.cpp)'dir. Saniyede 90 derece
@@ -594,34 +601,40 @@ arası) uyguluyor. Bu çipi örnek için uydurdum; gerçeğinde adresi ve yazma�
 
 ```cpp
 #include <algorithm>
-#include <stdexcept>
 #include <gz/sim/Joint.hh>
-#include "halzebo/i2c_device.hpp"
+#include "halzebo/component.hpp"
+#include "halzebo/i2c.hpp"
 
-class I2cMotor : public halzebo::I2cRegisters {
+class I2cMotor : public halzebo::Component {
 public:
-    I2cMotor() { set(0x00, 0); }   // hız yazmacı var ve açılışta 0
-
-    void update(gz::sim::EntityComponentManager& ecm, const gz::sim::Model& model) override
+    void configure(const sdf::Element& sdf, const gz::sim::Model& model,
+                   gz::sim::EntityComponentManager& ecm) override
     {
-        // 1. Gazebo'daki eklemi bul, hızını oku
-        gz::sim::Joint joint(model.JointByName(ecm, "arm_joint"));
-        if (!joint.Valid(ecm)) {
-            throw std::runtime_error("arm_joint eklemi yok");
-        }
-        joint.EnableVelocityCheck(ecm);
-        const auto velocity = joint.Velocity(ecm);
-        const double speed = velocity && !velocity->empty() ? (*velocity)[0] : 0.0;
+        registers_.connect(halzebo::required<int>(sdf, "address"));
+        registers_.set(0x00, 0);   // hız yazmacı var ve açılışta 0
+        joint_ = halzebo::required_joint(sdf, model, ecm);
+        joint_.EnableVelocityCheck(ecm);
+    }
 
-        // 2. Kodun yazdığı hızı yazmaçtan al: -1 ile 1 arası
-        const double duty = static_cast<std::int8_t>(get(0x00)) / 127.0;
+    void update(gz::sim::EntityComponentManager& ecm) override
+    {
+        // 1. Kodun yazdığı hızı yazmaçtan al: -1 ile 1 arası
+        const double duty = static_cast<std::int8_t>(registers_.get(0x00)) / 127.0;
+
+        // 2. Eklemin hızını Gazebo'dan oku
+        const auto velocity = joint_.Velocity(ecm);
+        const double speed = velocity && !velocity->empty() ? (*velocity)[0] : 0.0;
 
         // 3. Torku hesapla, Gazebo'ya ver
         const double torque = 2.0 * (duty - speed / 6.0);
-        joint.SetForce(ecm, {std::clamp(torque, -1.5, 1.5)});
+        joint_.SetForce(ecm, {std::clamp(torque, -1.5, 1.5)});
     }
+
+private:
+    halzebo::board::I2cRegisters registers_;
+    gz::sim::Joint joint_;
 };
-static halzebo::I2cConnection<I2cMotor> motor{0x30};   // 0x30 adresine tak
+HALZEBO_COMPONENT(I2cMotor)
 ```
 
 **Kod, `arm.ino` içindeki `drive`.** `#include <Wire.h>` ve `setup()` içinde `Wire.begin()` de gerekir:
@@ -641,7 +654,14 @@ void drive(float duty) {
 halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS} gazebo/i2c_motor.cpp)
 ```
 
-**`arm.sdf`.** `HalzeboMotor` komponentini silin; motor artık bir pinde değil. Enkoder ve LED kalır.
+**`arm.sdf`.** `HalzeboMotor`'un yerine bunu yazın; motor artık bir pinde değil. Enkoder ve LED kalır:
+
+```xml
+<component type="I2cMotor">
+  <address>0x30</address>
+  <joint>arm_joint</joint>
+</component>
+```
 
 Bunu kol örneğinde çalıştırdığımda kol 1 radyanlık hedefte 0,996'ya gitti; PWM'li motorla 0,999'a gidiyordu.
 
@@ -653,16 +673,49 @@ Bunu kol örneğinde çalıştırdığımda kol 1 radyanlık hedefte 0,996'ya gi
 |---|---|---|
 | Kod ne der? | `analogWrite(9, 172)` | `Wire.write(...)` ile yazmaca 85 |
 | Değer nerede bekler? | Pin tablosunda | Komponentin yazmacında |
-| Eklemi kim söyler? | `arm.sdf`'teki `<component>` | Sınıfın içindeki `"arm_joint"` |
+| Eklemi kim söyler? | `arm.sdf`'teki `<component>` | O da |
 | Torku kim hesaplar? | Hazır motor komponentinin `update()` işlevi | Sizin `update()` işleviniz |
 | Gazebo'ya kim verir? | O da `SetForce(...)` ile | `joint.SetForce(...)` |
 
-Bugün iki pürüz var:
+Motor formülünü kendiniz yazarsınız, çünkü hazır motor pinlere bağlıdır. Formülünü
+[`motor.cpp`](../src/halzebo_components/components/motor.cpp)'den kopyalayabilirsiniz.
 
-- **I2C motor yazıyorsanız `period_us` fizik adımıyla aynı olmalı** (örneklerde 1000). Gazebo torku her adımda yeniden
-  ister, I2C sınıfının `update()`'i ise `period_us`'de bir çalışır. Pin komponentlerinde bu sorun yoktur. 10000 yapınca kol hedefi 0,39 radyan aştı ve Halzebo uyarmadı.
-- **Motor formülünü kendiniz yazarsınız.** Hazır motor pinlere bağlıdır; formülünü
-  [`motor.cpp`](../src/halzebo_components/components/motor.cpp)'den kopyalayabilirsiniz.
+### SPI'da ne değişir?
+
+Yazmaç tablosu aynıdır, hat değişir:
+
+| | I2C | SPI |
+|---|---|---|
+| Kod çipi nasıl seçer? | Adresiyle: `Wire.beginTransmission(0x68)` | Seçme piniyle (CS): `digitalWrite(10, LOW)` |
+| Model dosyasında | `<address>0x68</address>` | `<cs>10</cs>` |
+| Komponentte | `halzebo::board::I2cRegisters` (`halzebo/i2c.hpp`) | `halzebo::board::SpiRegisters` (`halzebo/spi.hpp`) |
+| Takmak | `registers_.connect(adres)` | `registers_.connect(cs)` |
+| Okuma mı, yazma mı? | Hat söyler | İlk baytın üst biti: 1 okuma, 0 yazma |
+
+- **CS pinini kod HIGH yapana kadar da çip seçili değildir**, modüllerdeki direnç gibi.
+- **SPI modu denetlenir.** `connect(cs)` çipin mod 0 ve 3'ü anladığını varsayar, çoğu çip böyledir. Başkaysa yazın:
+  `connect(cs, {1})`. Kod yanlış modla konuşursa uyarılır ve 0xFF okur.
+- **Bir konuşmada okunan baytlar aynı ölçümündür.** Konuşma sürerken `update()` yeni ölçüm yazsa da kod, CS'in düştüğü
+  andakini okumayı sürdürür.
+- **SCK, MISO ve MOSI pinleri denetlenmez.** Simülasyonda hat tektir. Uno'da bunlar 13, 12 ve 11'dir; oraya LED takmayın.
+
+### Özel yazmaçlar ve yazmacı olmayan çipler
+
+- **Yazınca ya da okununca bir şey olan yazmaçlar** için `on_write` ve `on_read` haber verir. MPU6050'nin sıfırlama biti:
+
+  ```cpp
+  registers_.on_write([this](std::uint8_t number, std::uint8_t value) {
+      if (number == 0x6B && (value & 0x80)) {
+          power_on();   // yazmaçları açılıştaki değerlerine döndüren işleviniz
+      }
+  });
+  ```
+
+- **Yazmaç düzenine uymayan çiplerde** baytları kendiniz işlersiniz: `halzebo::board::I2c` ya da `halzebo::board::Spi`.
+  Örneği [`mcp3008.cpp`](../src/halzebo_example_spi/gazebo/mcp3008.cpp)'dir: sekiz kanallı bir analog çevirici, kod ona üç
+  bayt yollar ve üç bayt alır. Örnekteki kol, açısını enkoderden değil bu çevirideki potansiyometreden bilir.
+- **Kesme ucu olan çipte** aynı sınıfa bir de `halzebo::board::Pin` koyun, ölçüm hazır olunca `write(...)` edin.
+- Bu işlevler kod çalışırken çağrılır, içlerinde Gazebo'ya erişemezsiniz. Gazebo işini `update()`'e bırakın.
 
 ## 7. Baştan sona bir örnek: sınır anahtarı
 
@@ -818,16 +871,16 @@ base_driver hız komutunu yollar, ölçümleri alır"]
 arm.ino ve hazır kitaplıklar
 denetim, zaman aşımı, acil durdurma"]
     API["KATMAN 3: Arduino işlevleri
-analogWrite, attachInterrupt, delay, Serial, Wire"]
+analogWrite, attachInterrupt, delay, Serial, Wire, SPI"]
     PC <-->|"seri port"| APP
     APP <--> API
 
     subgraph SIM["Simülasyonda"]
         direction TB
         S4["KATMAN 4: Sanal kart
-pin tablosu, kesmeler, saat, I2C hattı"]
+pin tablosu, kesmeler, saat, I2C ve SPI hatları"]
         S5["KATMAN 5: Komponent modelleri
-motor, enkoder, anahtar, I2C çipleri
+motor, enkoder, anahtar, I2C ve SPI çipleri
 kablolama: model dosyası"]
         S6["KATMAN 6: Gazebo
 eklemler ve fizik"]
@@ -840,7 +893,7 @@ eklemler ve fizik"]
         K4["KATMAN 4: Kart
 ESP32, Uno"]
         K5["KATMAN 5: Komponentler
-motor, enkoder, anahtar, I2C çipleri
+motor, enkoder, anahtar, I2C ve SPI çipleri
 kablolama: gerçek kablolar"]
         K6["KATMAN 6: Robotun gövdesi
 kol, tekerlek, yer"]
@@ -871,7 +924,7 @@ kol, tekerlek, yer"]
   katmanda şimdilik eski arayüz, `hal.hpp` durur.
 
 Halzebo üç pakettir: [`halzebo`](../src/halzebo) Gazebo eklentisini, [`halzebo_arduino`](../src/halzebo_arduino) sanal
-kartı, yani Arduino işlevlerinin simülasyondaki karşılığını, pin tablosunu ve I2C hattını,
+kartı, yani Arduino işlevlerinin simülasyondaki karşılığını, pin tablosunu, I2C ve SPI hatlarını,
 [`halzebo_components`](../src/halzebo_components) ise hazır komponentleri içerir.
 
 ## 10. Yanlış yapınca ne olur?
@@ -889,9 +942,12 @@ Kural şudur: **hiçbir şey çalışıyormuş gibi görünmez.** Aşağıdakile
 | `<ena>7x</ena>` yazmak | `L298n: <ena> okunamadı: '7x'` |
 | `type`'ı yanlış yazmak | `'L298' adında bir komponent türü yok. Tanımlı olanlar: L298n` |
 | `CMakeLists.txt`'te `${HALZEBO_COMPONENTS}`'i unutmak | `'HalzeboMotor' adında bir komponent türü yok. Tanımlı olanlar: yok` |
+| I2C adresini yanlış yazmak | `I2C: 0x30 adresinde komponent yok (takılı olanlar: 0x31).` |
+| SPI'da CS pinini LOW yapmayı unutmak | `SPI: seçili komponent yok, okunan her bayt 0xFF'tir. Kod önce CS pinini LOW yapmalı (takılı olanlar: CS pini 10).` |
+| Komponentte tanımlanmamış bir yazmacı okumak | `I2C 0x68: kod 0x77 yazmacını okudu, ama komponentte bu yazmaç yok.` |
 | Henüz karşılığı olmayan `analogRead` | Derlenmez: `arm.ino:39: undefined reference to 'analogRead'` |
 
-Pin uyarısında kod çalışmayı sürdürür. YAML ve komponent hatalarında Gazebo açık kalır ama robot sürülmez; terminalde
+Pin, I2C ve SPI uyarılarında kod çalışmayı sürdürür. YAML ve komponent hatalarında Gazebo açık kalır ama robot sürülmez; terminalde
 `MCU uygulaması çalışmıyor` yazar.
 
 ## 11. Simülasyonun göstermediği
@@ -927,12 +983,12 @@ Bugünkü durum:
 
 | | |
 |---|---|
-| ✅ Çalışıyor | Motor, enkoder, buton, LED, `Serial`, I2C hattı; hepsi Gazebo'da, otomatik testleriyle |
+| ✅ Çalışıyor | Motor, enkoder, buton, LED, `Serial`, I2C ve SPI hatları; hepsi Gazebo'da, otomatik testleriyle |
 | ✅ Çalışıyor | Pinle bağlanan kendi komponentiniz ([5. bölüm](#5-komponent-eklemek)); örneği L298N, Gazebo'da otomatik testli |
-| 🟡 Yarım | I2C motor yazılabiliyor, ama [6. bölümdeki](#6-i2c-komponenti-nasıl-yazılır) iki pürüzle ve otomatik testi yok |
+| ✅ Çalışıyor | I2C ve SPI ile bağlanan kendi komponentiniz ([6. bölüm](#6-i2c-ve-spi-komponenti-nasıl-yazılır)); örnekleri MPU6050 ve MCP3008, Gazebo'da otomatik testli |
 | 🟡 Yarım | Örnekler Uno ve ESP32-S3 için derlendi, ama gerçek motor ya da sensörle hiç denenmedi |
 | 🟡 Taşınacak | Büyük örnek [`tamr`](../src/tamr) hâlâ `hal.hpp` kullanıyor; taşınınca `hal.hpp` silinecek |
-| ❌ Yok | `analogRead`, `Servo`, SPI ve CAN; step motor yazılabilir ama hazır örneği yok |
+| ❌ Yok | `analogRead`, `Servo`, `Serial1` ve CAN; step motor yazılabilir ama hazır örneği yok |
 
 [rapor.md](rapor.md) Arduino'ya geçmeden önce yazıldı. Ölçümleri `hal.hpp`'li sürümündür; "var olan kod olduğu gibi
 çalışmaz" gibi eleştirilerinin bir bölümü bugünkü yolla karşılandı.

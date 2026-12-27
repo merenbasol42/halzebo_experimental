@@ -19,7 +19,6 @@
 #include "halzebo/board.hpp"
 #include "halzebo/component_port.hpp"
 #include "halzebo/host.h"
-#include "halzebo/i2c_bus.hpp"
 
 halzebo::SerialPort Serial;
 
@@ -209,12 +208,12 @@ extern "C" __attribute__((visibility("default"))) halzebo_app_t HALZEBO_BIND(
     const halzebo_host_t* table)
 {
     host = *table;
-    return {init_board, resume_sketch, halzebo::update_i2c,
+    return {init_board, resume_sketch,
+            [](void*, std::uint64_t) {},  // Sensörler de komponenttir, update_components işletir
             halzebo::add_component,
             [] {
                 halzebo::finish_components();
                 check_wiring();
-                halzebo::check_i2c();
             },
             halzebo::update_components};
 }
