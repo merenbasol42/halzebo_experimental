@@ -2,7 +2,8 @@
 
 Halzebo'nun büyük örneği ve deneme robotu: dikdörtgen gövdeli, iki tahrik ve dört avare tekerlekli, lidarlı,
 kameralı ve IMU'lu bir AMR. Halzebo'ya yeni başlıyorsanız önce [ana README](../../README.md)'deki küçük
-örneğe bakın. Buradaki komutlar repo kökünden, `source install/setup.bash` yapılmış terminalde çalışır.
+örneğe bakın. Kurulumu ve derlemesi de [oradadır](../../README.md#büyük-örnek-tamr). Buradaki komutlar repo kökünden,
+`source install/setup.bash` yapılmış terminalde çalışır.
 
 Yazılımı, gerçek bir AMR'deki gibi paketlere bölünmüştür:
 

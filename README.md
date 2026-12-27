@@ -8,15 +8,20 @@ katmanı) ve Gazebo kelimelerinin birleşiminden gelir; HAL olarak Arduino'yu ku
 > **Durum:** Erken deneme. Bu repo Halzebo'nun geliştirildiği çalışma alanıdır, kendi reposu değildir.
 >
 > - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder, anahtar ve potansiyometre okuyor, LED yakıyor, seri porttan haberleşiyor. Kendi komponentinizi (motor sürücüsü, sensör, I2C ya da SPI çipi) yazabiliyorsunuz. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
-> - **Henüz yok:** gerçek motorlarla deneme, `Servo`, ikinci bir seri port (`Serial1`), aynı kodu birden çok robotta çalıştırma.
+> - **Henüz yok:** gerçek motorlarla deneme, `Servo`, `pulseIn` (HC-SR04), `shiftIn`, `shiftOut`, `tone`, ikinci bir seri port (`Serial1`), aynı kodu birden çok robotta çalıştırma.
 
 ## 5 dakikada başla
 
-ROS 2 Jazzy ve Gazebo Harmonic gerekir. Repo kökü doğrudan bir colcon çalışma alanıdır:
+Önce [ROS 2 Jazzy](https://docs.ros.org/en/jazzy/Installation.html) kurulu olmalıdır. Gazebo Harmonic'i aşağıdaki `rosdep`
+kurar; Gazebo yoksa yaklaşık 400 MB iner. Repo kökü doğrudan bir colcon çalışma alanıdır:
 
 ```bash
+git clone https://github.com/merenbasol42/halzebo_experimental.git
+cd halzebo_experimental
 source /opt/ros/jazzy/setup.bash
+sudo apt update && rosdep update   # rosdep'i ilk kez kullanıyorsanız önce: sudo rosdep init
 rosdep install --from-paths src/halzebo src/halzebo_arduino src/halzebo_components src/halzebo_example --ignore-src -y
+source /opt/ros/jazzy/setup.bash   # yeniden: az önce kurulan Gazebo ancak böyle bulunur
 colcon build --symlink-install --packages-up-to halzebo_example
 source install/setup.bash
 gz sim -r src/halzebo_example/gazebo/arm.sdf
@@ -44,7 +49,7 @@ void moveTo(float target) {
 }
 ```
 
-Hedefi değiştirip `colcon build --symlink-install` ile yeniden derleyin ve Gazebo'yu yeniden açın. Kodun
+Hedefi değiştirip aynı `colcon build` satırıyla yeniden derleyin ve Gazebo'yu yeniden açın. Kodun
 `Serial`'e yazdıkları için, simülasyon açıkken: `cat /tmp/halzebo-arm`.
 
 ### Aynı kodu gerçek karta yüklemek
@@ -75,9 +80,12 @@ değişmediği için kol durmadan döner. Kol ilk kez ters yöne kaçarsa enkode
 ```bash
 cp -r src/halzebo_example src/my_robot
 sed -i 's/halzebo_example/my_robot/' src/my_robot/{package.xml,CMakeLists.txt,gazebo/halzebo.yaml}
-colcon build --symlink-install && source install/setup.bash
+colcon build --symlink-install --packages-up-to my_robot && source install/setup.bash
 gz sim -r src/my_robot/gazebo/arm.sdf
 ```
+
+`--packages-up-to` yalnızca o paketi ve gerekenleri derler. Yazmazsanız büyük örnek [tamr](#büyük-örnek-tamr) da derlenir;
+o, ek paketler ister.
 
 | Dosya | İçinde ne var |
 |---|---|
@@ -260,8 +268,11 @@ Kod bunu bilmez: `Wire`, `SPI` ya da çipin hazır kitaplığıyla, gerçek çip
 | [`halzebo_example_imu`](src/halzebo_example_imu) | I2C: MPU6050'yi hazır bir kitaplıkla okuyup tablayı sabit hızda döndürür ([`mpu6050.cpp`](src/halzebo_example_imu/gazebo/mpu6050.cpp)) | `gz sim -r src/halzebo_example_imu/gazebo/turntable.sdf` |
 | [`halzebo_example_spi`](src/halzebo_example_spi) | SPI: kolun açısını, MCP3008 çeviricisine takılı potansiyometreden okur ([`mcp3008.cpp`](src/halzebo_example_spi/gazebo/mcp3008.cpp)) | `gz sim -r src/halzebo_example_spi/gazebo/arm.sdf` |
 
-Önce `colcon build --symlink-install && source install/setup.bash`. Yazdıkları: `cat /tmp/halzebo-turntable`,
-`cat /tmp/halzebo-spi`.
+Önce ikisini derleyin. Yazdıkları: `cat /tmp/halzebo-turntable`, `cat /tmp/halzebo-spi`.
+
+```bash
+colcon build --symlink-install --packages-up-to halzebo_example_imu halzebo_example_spi && source install/setup.bash
+```
 
 - **Yazmaçları çipin veri sayfasından alın.** Hiç `set` edilmemiş yazmaca dokunan kod için terminale bir uyarı yazılır.
 - **Hattın süresi sayılır.** 100 kHz I2C'de 14 bayt okumak 1,5 ms sürer, `loop()` simülasyonda da yavaşlar.
@@ -278,6 +289,7 @@ IMU'lu bir AMR. Kart kodu [`tamr.ino`](src/tamr/tamr_firmware/tamr/tamr.ino) bir
 
 ```bash
 rosdep install --from-paths src --ignore-src -y
+source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install && source install/setup.bash
 ros2 launch tamr_gazebo sim.launch.py slam:=true
 ```
@@ -290,10 +302,11 @@ böyle taşınabilecek. Kararlar ve nedenleri: [docs/tasarim.md](docs/tasarim.md
 ## Test
 
 ```bash
-colcon test && colcon test-result --verbose
+colcon test --packages-up-to halzebo_example && colcon test-result --verbose
 ```
 
-Hiçbiri pencere ve donanım istemez. Önce `source install/setup.bash` yapılmış olmalıdır.
+`--packages-up-to` olmadan `tamr` dahil hepsi denenir; önce hepsi derlenmiş olmalıdır. Testlerin hiçbiri pencere ve donanım
+istemez. Önce `source install/setup.bash` yapılmış olmalıdır.
 
 ## Neden?
 

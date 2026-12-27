@@ -833,7 +833,7 @@ void onEncoderB() { ticks = ticks + (digitalRead(ENCODER_A) == digitalRead(ENCOD
 **Çalıştırın.** Seri portu, Gazebo açıkken ikinci bir terminalde okuyun:
 
 ```bash
-colcon build --symlink-install && source install/setup.bash
+colcon build --symlink-install --packages-up-to my_robot && source install/setup.bash
 gz sim -r src/my_robot/gazebo/arm.sdf
 cat /tmp/halzebo-arm      # ikinci terminalde
 ```

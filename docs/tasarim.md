@@ -113,3 +113,14 @@ hangi adımda ulaştığı ROS'un ve işletim sisteminin zamanlamasına bağlıd
 3. Seri hattın hızını, gecikmesini ve bayt kaybını taklit etmek.
 4. IMU'ya gürültü ve sıfır kayması eklemek: simülasyondaki jiroskop kusursuz, bu yüzden odometri
    gerçekte olacağından iyi görünüyor.
+5. CI kurmak (GitHub Actions): her push'ta README'deki kurulum adımlarını temiz bir `ros:jazzy` kabında uygulamak ve
+   testleri çalıştırmak. README'nin ilk derleme adımı temiz bilgisayarda hata veriyordu; geliştirme bilgisayarında
+   Gazebo zaten kurulu olduğu için görülmedi.
+6. `halzebo.yaml`'ı kaldırıp `app` ve `period_us`'yi model dosyasındaki `<plugin>`'e taşımak. Model, çalışan Gazebo'ya
+   sonradan eklenince (ROS'taki yol) dosyanın göreli yolu bulunamıyor. Yapılınca yukarıdaki YAML kararı da değişir.
+7. Komponent paylaşmayı kolaylaştırmak: kopyalanacak örnek bir komponent paketi, kısa bir anlatım ve ek kitaplık isteyen
+   komponentler. Bugün `DEVICES` yalnızca kaynak dosyası taşıyor, komponentin kitaplığını kullanan proje bağlamak
+   zorunda; kaynakları ve kitaplıkları taşıyan bir CMake `INTERFACE` hedefi denendi, derleniyor.
+8. Eksik Arduino işlevleri: `pulseIn` (HC-SR04), `shiftIn`, `shiftOut`, `tone` ve `Servo`. Yaygın kitaplıklardan HX711
+   `shiftIn`, SSD1306 `util/delay.h`, SerialTransfer `Wire.onReceive` olmadığı için derlenmiyor.
+9. Lisans seçmek: lisanssız kodu başkası kullanamaz. ArduinoCore-API'nin LGPL 2.1 olması hesaba katılmalı.
