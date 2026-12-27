@@ -1,4 +1,0 @@
-# Karta takılı komponentler burada değil: arm.sdf'tedir.
-
-app: libhalzebo_example_l298n.so
-period_us: 1000

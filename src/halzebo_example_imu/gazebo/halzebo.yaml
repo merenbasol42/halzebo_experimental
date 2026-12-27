@@ -1,4 +1,0 @@
-# Karta takılı komponentler burada değil: turntable.sdf'tedir.
-
-app: libhalzebo_example_imu.so
-period_us: 1000

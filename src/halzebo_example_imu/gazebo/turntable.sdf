@@ -103,7 +103,8 @@
       </joint>
 
       <plugin filename="halzebo-system" name="halzebo::System">
-        <config>halzebo.yaml</config>
+        <app>libhalzebo_example_imu.so</app>
+        <period_us>1000</period_us>
         <serial>/tmp/halzebo-turntable</serial>   <!-- kartın seri portu -->
 
         <component type="Mpu6050">             <!-- mpu6050.cpp -->

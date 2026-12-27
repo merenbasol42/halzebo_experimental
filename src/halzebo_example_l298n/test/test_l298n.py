@@ -11,16 +11,12 @@ import pytest
 GAZEBO = Path(__file__).parents[1] / "gazebo"
 
 
-def run(folder, steps, pins=None, **changes):
-    """Örneğin dünyasını, YAML'ın `changes` ile, sürücünün `pins` ile değişmiş hâliyle çalıştırır. Kolun her fizik
+def run(folder, steps, **changes):
+    """Örneğin dünyasını, model dosyasının alanları `changes` ile değişmiş hâliyle çalıştırır. Kolun her fizik
     adımındaki açılarını ve hızlarını döndürür."""
-    lines = (GAZEBO / "halzebo.yaml").read_text(encoding="utf-8").splitlines()
-    for key, value in changes.items():
-        lines = [f"{key}: {value}" if line.startswith(f"{key}:") else line for line in lines]
-    (folder / "halzebo.yaml").write_text("\n".join(lines), encoding="utf-8")
     sdf = (GAZEBO / "arm.sdf").read_text(encoding="utf-8")
-    for name, pin in (pins or {}).items():
-        sdf, count = re.subn(f"<{name}>.*</{name}>", f"<{name}>{pin}</{name}>", sdf)
+    for name, value in changes.items():
+        sdf, count = re.subn(f"<{name}>.*</{name}>", f"<{name}>{value}</{name}>", sdf)
         assert count == 1
     world = folder / "arm.sdf"
     world.write_text(sdf, encoding="utf-8")
@@ -61,7 +57,7 @@ def test_arm_reaches_both_targets(tmp_path, period_us):
 # Kablolama model dosyasındadır: IN1 ile IN2 orada yer değiştirince, derlemeden, motor ters döner
 @pytest.mark.parametrize("pins, direction", [({}, 1), ({"in1": 6, "in2": 5}, -1)])
 def test_low_enable_coasts_and_equal_inputs_brake(tmp_path, pins, direction):
-    _, speeds = run(tmp_path, 900, pins, app=os.environ["COAST_APP"])
+    _, speeds = run(tmp_path, 900, app=os.environ["COAST_APP"], **pins)
 
     assert speeds[295] == pytest.approx(3.0 * direction, abs=0.1)  # yarım gerilim, yüksüz hızın yarısı
     assert speeds[595] == pytest.approx(speeds[310], rel=1e-3)  # serbest: hız değişmez

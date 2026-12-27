@@ -53,9 +53,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument(
             "port", default_value="/dev/ttyACM0", description="MCU'nun seri portu"),
-        DeclareLaunchArgument(
-            "mcu_config", default_value="",
-            description="Yalnızca simülasyonda: halzebo.yaml'ın yolu"),
+        switch("sim", "MCU yazılımı Gazebo'da mı çalışacak"),
         switch("slam", "true ise harita çıkarılır"),
         switch("nav", "true ise Nav2 açılır; slam kapalıysa kayıtlı haritada"),
         DeclareLaunchArgument(
@@ -65,7 +63,7 @@ def generate_launch_description():
         switch("use_sim_time", "Simülasyon saati kullanılsın mı"),
         SetParameter(name="use_sim_time", value=LaunchConfiguration("use_sim_time")),
 
-        include("tamr_description", "description.launch.py", "mcu_config", "port"),
+        include("tamr_description", "description.launch.py", "sim", "port"),
         include("tamr_base", "base.launch.py", "port"),
         include("tamr_slam", "slam.launch.py", condition=IfCondition(slam)),
         include("tamr_navigation", "localization.launch.py", "map",

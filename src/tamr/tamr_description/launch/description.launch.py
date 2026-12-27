@@ -15,13 +15,13 @@ MODEL = Path(get_package_share_directory("tamr_description")) / "urdf" / "tamr.u
 def generate_launch_description():
     robot_description = Command([
         f"xacro {MODEL}",
-        " mcu_config:='", LaunchConfiguration("mcu_config"),
-        "' mcu_port:='", LaunchConfiguration("port"), "'"])
+        " sim:=", LaunchConfiguration("sim"),
+        " mcu_port:='", LaunchConfiguration("port"), "'"])
 
     return LaunchDescription([
         DeclareLaunchArgument(
-            "mcu_config", default_value="",
-            description="Yalnızca simülasyonda: halzebo.yaml'ın yolu"),
+            "sim", default_value="false", choices=["true", "false"],
+            description="MCU yazılımı Gazebo'da mı çalışacak"),
         DeclareLaunchArgument(
             "port", default_value="/dev/ttyACM0", description="MCU'nun seri portu"),
         DeclareLaunchArgument(

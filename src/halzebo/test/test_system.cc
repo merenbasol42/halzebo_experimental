@@ -1,6 +1,5 @@
 /// Eklenti Gazebo'nun içinde: test_app.cc'yi yükler, sırayla çağırır, hataları bildirir.
 
-#include <fstream>
 #include <stdexcept>
 #include <string>
 
@@ -16,28 +15,35 @@
 
 namespace {
 
-/// `config`: <config>'e yazılan yol. Dosya hep testin geçici klasöründe oluşturulur.
-std::string world(const std::string& components = "", int period_us = 10000,
-                  const std::string& config = testing::TempDir() + "halzebo_test_system.yaml")
+const std::string kApp = std::string("<app>") + TEST_APP + "</app>";
+
+/// `fields`: <plugin>'in içi
+std::string world_with(const std::string& fields)
 {
-    std::ofstream(testing::TempDir() + "halzebo_test_system.yaml")
-        << "app: " << TEST_APP << "\nperiod_us: " << period_us << "\n";
     return R"(<?xml version="1.0"?>
 <sdf version="1.10"><world name="test">
   <physics name="1ms" type="ode"><max_step_size>0.001</max_step_size>
     <real_time_factor>0</real_time_factor></physics>
   <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
   <model name="bench"><link name="base"/>
-    <plugin filename="halzebo-system" name="halzebo::System"><config>)" +
-           config + "</config>" + components + R"(</plugin>
+    <plugin filename="halzebo-system" name="halzebo::System">)" +
+           fields + R"(</plugin>
   </model>
 </world></sdf>)";
 }
 
+std::string world(const std::string& components = "", int period_us = 10000)
+{
+    return world_with(kApp + "<period_us>" + std::to_string(period_us) + "</period_us>" +
+                      components);
+}
+
 /// `steps` adım koşturur, terminale yazılanları döndürür; `resets` kadar kez dünyayı sıfırlayıp
 /// yineler. Gazebo her durumda açık kalmalıdır.
-std::string run(const gz::sim::ServerConfig& config, int steps, int resets = 0)
+std::string run(const std::string& sdf, int steps, int resets = 0)
 {
+    gz::sim::ServerConfig config;
+    config.SetSdfString(sdf);
     testing::internal::CaptureStderr();
     {
         gz::sim::Server server(config);
@@ -48,13 +54,6 @@ std::string run(const gz::sim::ServerConfig& config, int steps, int resets = 0)
         }
     }
     return testing::internal::GetCapturedStderr();
-}
-
-std::string run(const std::string& sdf, int steps, int resets = 0)
-{
-    gz::sim::ServerConfig config;
-    config.SetSdfString(sdf);
-    return run(config, steps, resets);
 }
 
 int count(const std::string& text, const std::string& part)
@@ -82,13 +81,19 @@ TEST(System, WorldResetRebootsTheBoard)
     EXPECT_EQ(count(run(world(), 50, 2), "C uis"), 3);
 }
 
-TEST(System, ConfigPathIsRelativeToTheModelFile)
+TEST(System, ErrorsNameTheField)
 {
-    const std::string path = testing::TempDir() + "halzebo_test_world.sdf";
-    std::ofstream(path) << world("", 10000, "halzebo_test_system.yaml");
-    gz::sim::ServerConfig config;
-    config.SetSdfFile(path);
-    EXPECT_NE(run(config, 20).find("C uis"), std::string::npos);
+    const auto expect_error = [](const std::string& fields, const std::string& message) {
+        const std::string output = run(world_with(fields), 10);
+        EXPECT_NE(output.find(message), std::string::npos) << output;
+        EXPECT_NE(output.find("MCU uygulaması çalışmıyor"), std::string::npos) << output;
+    };
+    expect_error("<period_us>1000</period_us>", "<app> eksik");
+    expect_error(kApp, "<period_us> eksik");
+    expect_error(kApp + "<period_us>1000x</period_us>", "<period_us> okunamadı: '1000x'");
+    expect_error(kApp + "<period_us>0</period_us>", "<period_us> sıfırdan büyük olmalı");
+    expect_error(kApp + "<period_us>1000</period_us><seri>/tmp/x</seri>",
+                 "bilinmeyen alan <seri>");
 }
 
 TEST(System, AComponentNeedsAType)

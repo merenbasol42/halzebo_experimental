@@ -98,7 +98,8 @@
       </joint>
 
       <plugin filename="halzebo-system" name="halzebo::System">
-        <config>halzebo.yaml</config>
+        <app>libhalzebo_example_l298n.so</app>
+        <period_us>1000</period_us>
         <serial>/tmp/halzebo-l298n</serial>   <!-- kartın seri portu: cat /tmp/halzebo-l298n -->
 
         <!-- Motor sürücüsü: l298n.cpp. Pin numaraları arm/arm.ino'nun kullandıklarıdır -->

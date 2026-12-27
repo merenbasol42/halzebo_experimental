@@ -52,7 +52,7 @@ jobs:
         run: |
           source install/setup.bash
           cp -r src/halzebo_example src/my_robot
-          sed -i 's/halzebo_example/my_robot/' src/my_robot/{package.xml,CMakeLists.txt,gazebo/halzebo.yaml}
+          sed -i 's/halzebo_example/my_robot/' src/my_robot/{package.xml,CMakeLists.txt,gazebo/arm.sdf}
           colcon build --symlink-install --packages-up-to my_robot
           source install/setup.bash
           colcon test --packages-select my_robot

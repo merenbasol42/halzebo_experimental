@@ -3,17 +3,17 @@
 ///        takılı komponentleri her fizik adımında işletir, seri portu açar.
 ///
 /// Bu paket robottan habersiz kalmalıdır; robota özgü eklem, topic ve pin adları buraya
-/// yazılmaz, SDF ve yapılandırma dosyası üzerinden gelir:
+/// yazılmaz, model dosyasından gelir:
 ///
 ///     <plugin filename="halzebo-system" name="halzebo::System">
-///       <config>halzebo.yaml</config>     (göreli yol, bu model dosyasının klasörüne göredir)
+///       <app>librobot.so</app>            (kart kodu: LD_LIBRARY_PATH'te aranan ad ya da yol)
+///       <period_us>1000</period_us>       (step() aralığı, fizik adımının tam katı)
 ///       <serial>/tmp/robot-mcu</serial>   (isteğe bağlı: Edge'in açacağı seri port)
 ///       <component type="L298n">...</component>   (karta takılı komponent; istenen sayıda)
 ///     </plugin>
 
 #include <chrono>
 #include <cstdint>
-#include <filesystem>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -23,11 +23,10 @@
 #include <gz/plugin/Register.hh>
 #include <gz/sim/Model.hh>
 #include <gz/sim/System.hh>
-#include <gz/sim/components/SourceFilePath.hh>
 
 #include "App.hh"
-#include "Config.hh"
 #include "SerialPort.hh"
+#include "halzebo/fields.hpp"
 
 namespace halzebo {
 using std::chrono::duration_cast;
@@ -82,20 +81,19 @@ private:
         if (!model.Valid(ecm)) {
             throw std::runtime_error("eklenti bir <model> altına eklenmeli");
         }
-        if (!sdf.HasElement("config")) {
-            throw std::runtime_error("<config> eksik: yapılandırma dosyasının yolu yazılmalı");
-        }
+        check_fields(sdf);
         model_ = model.Entity();
-        // Mutlak yol, birleştirmede olduğu gibi kalır
-        const auto file = ecm.ComponentData<gz::sim::components::SourceFilePath>(model.Entity());
-        const auto folder = std::filesystem::path(file.value_or("")).parent_path();
-        const Config config = load_config((folder / sdf.Get<std::string>("config")).string());
-        period_ = microseconds(config.period_us);
+        const auto library = required<std::string>(sdf, "app");
+        const auto period_us = required<std::int64_t>(sdf, "period_us");
+        if (period_us <= 0) {
+            throw std::runtime_error("<period_us> sıfırdan büyük olmalı");
+        }
+        period_ = microseconds(period_us);
 
         if (sdf.HasElement("serial")) {
             serial_ = std::make_unique<SerialPort>(sdf.Get<std::string>("serial"));
         }
-        app_ = std::make_unique<App>(config.app, host());
+        app_ = std::make_unique<App>(library, host());
         int components = 0;
         for (auto part = sdf.FindElement("component"); part;
              part = part->GetNextElement("component")) {
@@ -107,9 +105,21 @@ private:
         }
         app_->finish_components();
 
-        gzmsg << "[halzebo] '" << model.Name(ecm) << "' modelinde " << config.app
-              << " çalışıyor: " << components << " komponent, " << config.period_us
-              << " us aralıkla." << std::endl;
+        gzmsg << "[halzebo] '" << model.Name(ecm) << "' modelinde " << library
+              << " çalışıyor: " << components << " komponent, " << period_us << " us aralıkla."
+              << std::endl;
+    }
+
+    /// Yazım yanlışı sessiz kalmasın. <component>'in içini komponentin kendisi okur.
+    static void check_fields(const sdf::Element& sdf)
+    {
+        for (auto field = sdf.GetFirstElement(); field; field = field->GetNextElement()) {
+            const auto& name = field->GetName();
+            if (name != "app" && name != "period_us" && name != "serial" && name != "component") {
+                throw std::runtime_error("<plugin> içinde bilinmeyen alan <" + name +
+                                         ">. Olabilecekler: app, period_us, serial, component");
+            }
+        }
     }
 
     /// `work` istisna atarsa nedenini yazar, uygulamayı durdurur ve false döner.

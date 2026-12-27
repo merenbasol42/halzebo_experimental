@@ -18,7 +18,6 @@ set_source_files_properties(tamr/drive.cpp PROPERTIES
   COMPILE_OPTIONS "-Wconversion;-Wdouble-promotion;-Wshadow")
 
 install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION lib)
-install(FILES gazebo/halzebo.yaml DESTINATION share/${PROJECT_NAME}/gazebo)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

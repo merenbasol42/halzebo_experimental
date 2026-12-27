@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <fstream>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -125,8 +124,6 @@ private:
 
     static gz::sim::ServerConfig server_config(const std::string& components, int period_us)
     {
-        const std::string yaml = testing::TempDir() + "halzebo_components.yaml";
-        std::ofstream(yaml) << "app: " << TEST_SKETCH << "\nperiod_us: " << period_us << "\n";
         gz::sim::ServerConfig config;
         config.SetSdfString(R"(<?xml version="1.0"?>
 <sdf version="1.10"><world name="test">
@@ -146,8 +143,10 @@ private:
     <joint name="axle" type="revolute">
       <parent>base</parent><child>wheel</child><axis><xyz>0 0 1</xyz></axis>
     </joint>
-    <plugin filename="halzebo-system" name="halzebo::System"><config>)" +
-                            yaml + "</config><serial>" + serial_path() + "</serial>" + components +
+    <plugin filename="halzebo-system" name="halzebo::System"><app>)" +
+                            std::string(TEST_SKETCH) + "</app><period_us>" +
+                            std::to_string(period_us) + "</period_us><serial>" + serial_path() +
+                            "</serial>" + components +
                             R"(</plugin>
   </model>
 </world></sdf>)");

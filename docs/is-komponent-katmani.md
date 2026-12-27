@@ -11,7 +11,7 @@ görmeden başlayabilmen için yazıldı.
 >
 > **Sonradan değişen karar:** kablolama artık C++ dosyasında değil, model dosyasındaki `<component type="...">`
 > elemanındadır; komponent alanlarını `configure()` içinde kendisi okur. Aşağıda C++ kablolama yazan yerler (3. sonraki
-> adım dahil) böyle okunmalı.
+> adım dahil) böyle okunmalı. `halzebo.yaml` da kalktı: `<app>` ve `<period_us>` aynı `<plugin>`'in içindedir.
 
 ## Ne isteniyor?
 

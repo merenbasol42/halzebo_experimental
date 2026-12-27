@@ -1,4 +1,4 @@
-/// Eklentinin Gazebo'suz kısımları: yapılandırma, seri port, uygulama yükleme.
+/// Eklentinin Gazebo'suz kısımları: seri port, uygulama yükleme.
 
 #include <fcntl.h>
 #include <poll.h>
@@ -6,14 +6,12 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <stdexcept>
 #include <string>
 
 #include <gtest/gtest.h>
 
 #include "App.hh"
-#include "Config.hh"
 #include "SerialPort.hh"
 
 namespace {
@@ -30,31 +28,9 @@ std::string error_of(Function function)
     return "";
 }
 
-std::string config_error(const std::string& yaml)
-{
-    const std::string path = testing::TempDir() + "halzebo_test_config.yaml";
-    std::ofstream(path) << yaml;
-    return error_of([&] { halzebo::load_config(path); });
-}
-
 bool contains(const std::string& text, const std::string& part)
 {
     return text.find(part) != std::string::npos;
-}
-
-TEST(Config, ErrorsNameTheProblemAndLine)
-{
-    const std::string head = "app: x.so\nperiod_us: 1000\n";
-    EXPECT_EQ(config_error(head), "");
-    EXPECT_TRUE(contains(config_error("app: x.so\n"), "'period_us' eksik"));
-    // Komponentler model dosyasında takılır
-    EXPECT_TRUE(contains(config_error(head + "motors: []\n"), "satır 3: bilinmeyen alan 'motors'"));
-    EXPECT_TRUE(contains(config_error("app: x.so\nperiod_us: çok\n"),
-                         "satır 2: 'period_us' okunamadı"));
-    EXPECT_TRUE(contains(config_error("app: x.so\nperiod_us: 0\n"),
-                         "satır 2: 'period_us' sıfırdan büyük olmalı"));
-    EXPECT_NE(config_error(""), "");
-    EXPECT_TRUE(contains(error_of([] { halzebo::load_config("/yok.yaml"); }), "açılamadı"));
 }
 
 TEST(SerialPort, CarriesRawBytesBothWays)

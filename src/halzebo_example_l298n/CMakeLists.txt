@@ -9,7 +9,7 @@ find_package(ament_cmake REQUIRED)
 find_package(halzebo_arduino REQUIRED)
 find_package(halzebo_components REQUIRED)
 
-# lib<proje adı>.so olur; gazebo/halzebo.yaml'daki `app` bu addır
+# lib<proje adı>.so olur; gazebo/arm.sdf'teki <app> bu addır
 # DEVICES yalnızca simülasyonda derlenir, gerçek karta gitmez
 halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS} gazebo/l298n.cpp)
 install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION lib)

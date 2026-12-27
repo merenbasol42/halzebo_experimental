@@ -1,4 +1,0 @@
-# Karta takılı komponentler burada değil, arm.sdf'tedir.
-
-app: libhalzebo_example.so
-period_us: 1000           # Kod en çok bu kadar aralıkla çalışır; Gazebo'nun fizik adımının tam katı olmalı

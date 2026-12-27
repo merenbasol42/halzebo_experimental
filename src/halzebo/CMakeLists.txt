@@ -10,8 +10,6 @@ find_package(gz_plugin_vendor REQUIRED)
 find_package(gz-plugin2 REQUIRED COMPONENTS register)
 find_package(gz_sim_vendor REQUIRED)
 find_package(gz-sim8 REQUIRED)
-find_package(yaml_cpp_vendor REQUIRED)
-find_package(yaml-cpp REQUIRED)
 
 # Kart kodunun ve komponentlerin gördüğü başlıklar
 add_library(headers INTERFACE)
@@ -21,10 +19,10 @@ target_include_directories(headers INTERFACE
 target_compile_features(headers INTERFACE cxx_std_17)
 
 # Eklentinin Gazebo'suz kısmı; testler de kullanır
-add_library(halzebo-core STATIC src/App.cc src/Config.cc src/SerialPort.cc)
+add_library(halzebo-core STATIC src/App.cc src/SerialPort.cc)
 set_target_properties(halzebo-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(halzebo-core PUBLIC src)
-target_link_libraries(halzebo-core PUBLIC headers ${CMAKE_DL_LIBS} PRIVATE yaml-cpp::yaml-cpp)
+target_link_libraries(halzebo-core PUBLIC headers ${CMAKE_DL_LIBS})
 
 add_library(halzebo-system SHARED src/System.cc)
 target_link_libraries(halzebo-system PRIVATE

@@ -79,7 +79,7 @@ değişmediği için kol durmadan döner. Kol ilk kez ters yöne kaçarsa enkode
 
 ```bash
 cp -r src/halzebo_example src/my_robot
-sed -i 's/halzebo_example/my_robot/' src/my_robot/{package.xml,CMakeLists.txt,gazebo/halzebo.yaml}
+sed -i 's/halzebo_example/my_robot/' src/my_robot/{package.xml,CMakeLists.txt,gazebo/arm.sdf}
 colcon build --symlink-install --packages-up-to my_robot && source install/setup.bash
 gz sim -r src/my_robot/gazebo/arm.sdf
 ```
@@ -90,8 +90,7 @@ o, ek paketler ister.
 | Dosya | İçinde ne var |
 |---|---|
 | `arm/arm.ino` | Arduino kodunuz. Simülasyonda da kartta da aynı dosya |
-| `gazebo/arm.sdf` | Robotun modeli ve kablolama: hangi motor, enkoder, buton ve LED kartın hangi pininde |
-| `gazebo/halzebo.yaml` | Hangi kodun, en çok hangi aralıkla çalışacağı |
+| `gazebo/arm.sdf` | Robotun modeli, hangi kodun çalışacağı ve kablolama: hangi motor, enkoder, buton ve LED kartın hangi pininde |
 | `platformio.ini` | Kodun derleneceği gerçek kartlar |
 | `test/test_arm.py` | Kodu Gazebo'da penceresiz deneyen test (`colcon test`) |
 
@@ -111,11 +110,12 @@ halzebo_add_sketch(${PROJECT_NAME} src LIBRARIES include lib/PID DEVICES ${HALZE
 
 `.cpp` dosyasında `#include <Arduino.h>` satırını ve sonradan tanımlanan işlevlerin bildirimlerini siz yazarsınız.
 
-Kendi modelinizde eklentiyi `<model>` içine yazın. Göreli yol, model dosyasının klasörüne göredir:
+Kendi modelinizde eklentiyi `<model>` içine yazın:
 
 ```xml
 <plugin filename="halzebo-system" name="halzebo::System">
-  <config>halzebo.yaml</config>
+  <app>libmy_robot.so</app>         <!-- derlenmiş kod: lib<proje adı>.so -->
+  <period_us>1000</period_us>       <!-- kod en çok bu kadar aralıkla çalışır; fizik adımının tam katı olmalı -->
   <serial>/tmp/robot-mcu</serial>   <!-- isteğe bağlı: bilgisayarın açacağı seri port -->
   <!-- karta takılı komponentler buraya: aşağıda -->
 </plugin>

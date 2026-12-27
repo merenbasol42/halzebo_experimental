@@ -1,6 +1,6 @@
 # Halzebo: mimari ve değerlendirme raporu
 
-27 Aralık 2026, `9185e82` sürümü; anlattığı `hal.hpp` yolu sonradan silindi, bugünkü yapı
+27 Aralık 2026, `9185e82` sürümü; anlattığı `hal.hpp` yolu ve `halzebo.yaml` sonradan silindi, bugünkü yapı
 [`nasil-calisir.md`](nasil-calisir.md)'dedir. Bu rapor Halzebo'nun nasıl çalıştığını anlatır ve iki soruyu yanıtlar: bir
 robot geliştiricisi bunu neden kullansın, proje yapılmaya değer mi?
 
@@ -45,7 +45,7 @@ robotta gerçek çip vardır. Uygulama dosyası ikisinde de aynıdır, içinde `
 | HAL | Uygulamanın gördüğü yedi işlev | `hal.hpp` |
 | Eklenti | MCU kodunu yükler, simülasyon saatiyle çalıştırır, eklemlere bağlar | [`System.cc`](../src/halzebo/src/System.cc) |
 | Motor modeli | PWM oranını ve hızı torka çevirir | `Motor.hh` |
-| Yapılandırma | Hangi motor ve sensör hangi numarada | [`Config.cc`](../src/halzebo/src/Config.cc) |
+| Yapılandırma | Hangi motor ve sensör hangi numarada | `Config.cc` |
 | Sanal seri port | Bilgisayardaki yazılımın bağlandığı `/tmp/...` portu | [`SerialPort.cc`](../src/halzebo/src/SerialPort.cc) |
 | ESP32 karşılığı | Aynı yedi işlev, gerçek çipte | `esp32_hal.cpp` |
 

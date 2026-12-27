@@ -93,7 +93,8 @@
       </joint>
 
       <plugin filename="halzebo-system" name="halzebo::System">
-        <config>halzebo.yaml</config>
+        <app>libhalzebo_example_spi.so</app>
+        <period_us>1000</period_us>
         <serial>/tmp/halzebo-spi</serial>   <!-- kartın seri portu: cat /tmp/halzebo-spi -->
 
         <!-- Karta takılı komponentler. Pin numaraları arm/arm.ino'nun kullandıklarıdır -->

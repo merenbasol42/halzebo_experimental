@@ -442,7 +442,8 @@ HALZEBO_COMPONENT(L298n)   // model dosyasında type="L298n" yazılabilsin
 
 ```xml
 <plugin filename="halzebo-system" name="halzebo::System">
-  <config>halzebo.yaml</config>
+  <app>libhalzebo_example_l298n.so</app>   <!-- derlenmiş arm.ino -->
+  <period_us>1000</period_us>
   <component type="L298n">
     <ena>7</ena>
     <in1>5</in1>
@@ -879,8 +880,8 @@ Uno'ya yüklenir"]
     class AVR,MCU kart
 ```
 
-Gerçek karta yalnızca `arm.ino` ve kullandığı kitaplıklar gider. `halzebo.yaml`, `arm.sdf` ve yazdığınız
-komponentler gitmez, çünkü orada gerçek kablolar ve gerçek komponentler vardır.
+Gerçek karta yalnızca `arm.ino` ve kullandığı kitaplıklar gider. `arm.sdf` ve yazdığınız komponentler gitmez,
+çünkü orada gerçek kablolar ve gerçek komponentler vardır.
 
 Aynı olan **kaynak dosyadır**, derlenmiş dosya değildir. Simülasyonda kod bilgisayarınızın işlemcisinde çalışır, ESP32'nin
 ya da AVR'nin işlemcisi taklit edilmez. [11. bölümdeki](#11-simülasyonun-göstermediği) sınırların çoğu buradan gelir.
@@ -962,6 +963,7 @@ Kural şudur: **hiçbir şey çalışıyormuş gibi görünmez.** Aşağıdakile
 | Yaptığınız | Gördüğünüz |
 |---|---|
 | LED'i model dosyasında 13 yerine 12'ye takmak | `pin 13: kod kullanıyor, ama pine takılı bir komponent yok; model dosyasına <component> ekleyin.` |
+| `<period_us>` yerine `<period>` yazmak | `<plugin> içinde bilinmeyen alan <period>. Olabilecekler: app, period_us, serial, component` |
 | `stall_torque`'u yanlış yazmak | `HalzeboMotor: <stall_torque> eksik` |
 | Modelde olmayan bir eklem yazmak | `HalzeboMotor: modelde 'kol' eklemi yok. Modeldeki eklemler: fix, arm_joint` |
 | İki komponentin aynı pine yazması | `HalzeboButton: pin 2: iki komponent birden yazıyor` |
@@ -975,7 +977,7 @@ Kural şudur: **hiçbir şey çalışıyormuş gibi görünmez.** Aşağıdakile
 | Henüz karşılığı olmayan `tone` | Derlenmez: `arm.ino:39: undefined reference to 'tone(unsigned char, ...)'` |
 | Komponentte `pin.write(0.3)` yazmak | Derlenmez; analog değer için `write_analog` vardır |
 
-Pin, I2C ve SPI uyarılarında kod çalışmayı sürdürür. YAML ve komponent hatalarında Gazebo açık kalır ama robot sürülmez; terminalde
+Pin, I2C ve SPI uyarılarında kod çalışmayı sürdürür. Model dosyasındaki `<plugin>` ve komponent hatalarında Gazebo açık kalır ama robot sürülmez; terminalde
 `MCU uygulaması çalışmıyor` yazar.
 
 ## 11. Simülasyonun göstermediği

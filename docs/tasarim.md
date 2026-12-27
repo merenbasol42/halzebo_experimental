@@ -19,7 +19,7 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 | **Uygulama fizik ile aynı iş parçacığında, simülasyon saatiyle çalışır.** | Sonuç bilgisayarın hızına bağlı kalmaz; duraklatınca MCU da durur. `period_us` fizik adımının tam katı değilse eklenti çalışmayı reddeder, yoksa aralıklar düzensiz olurdu. | `System.cc` |
 | **Edge bağlantısı sanal seri porttur** (pseudo-terminal), Gazebo ya da ROS konusu değil. | Edge kodu da değişmeden gerçek robota geçer: yalnızca `port` parametresi `/dev/ttyACM0` olur. Çerçeveleme ve bozuk bayt hataları simülasyonda da görülür. Hat hızı ve gecikme henüz taklit edilmiyor. | `SerialPort.cc`, `tamr_base` |
 | **Motor, doğrusal hız-tork eğrisi ve tork sınırıdır.** | Üç sayı motor veri sayfasında bulunur ve en önemli iki sınırı verir: hızlandıkça düşen tork ve sürücünün akım sınırı. Sürtünme, ölü bölge, pil gerilimi düşüşü yok. | `halzebo_components/components/motor.cpp` |
-| **Hangi kodun hangi aralıkla çalışacağı YAML dosyasındadır, SDF yalnızca yolunu taşır.** Komponentler SDF'tedir (aşağıda). | Göreli yol model dosyasının klasörüne göredir, Gazebo'nun açıldığı yere bağlı kalmaz. Robot modeline dokunmadan değişir, hata iletisi satır numarası verir. Bilinmeyen alan hatadır: yazım yanlışı sessizce varsayılana düşmez. | `Config.cc` |
+| **Hangi kodun hangi aralıkla çalışacağı da model dosyasındadır** (`<app>`, `<period_us>`), ayrı bir yapılandırma dosyası yoktur. | Ayarlar ve kablolama tek yerdedir. Çalışan Gazebo'ya sonradan eklenen modelin dosya yolu bilinmez; ilk sürümdeki `halzebo.yaml`'ın göreli yolu orada bulunamıyordu. `<plugin>`'de bilinmeyen alan hatadır: yazım yanlışı sessiz kalmaz. | `System.cc`, `fields.hpp`, bütün model dosyaları |
 | **Yapılandırma hatasında Gazebo açık kalır, robot sürülmez.** | Eldeki eklemleri sayan ileti terminalde kalır. | `System::Configure` |
 | **Hata veren uygulama durdurulur ama `.so`'su dünya kapanana ya da sıfırlanana dek bellekte kalır.** | Komponentin Gazebo'ya verdiği veri (LED'in `VisualCmd`'i gibi) `.so`'daki kodu kullanır; `.so` hemen kapatılınca Gazebo çöküyordu. | `System.cc` |
 
@@ -58,7 +58,7 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 
 | Karar | Neden |
 |---|---|
-| **Kopyalanacak bütün bir pakettir**: model ve kablolaması, YAML, sketch, PlatformIO projesi ve test. | Yeni kullanıcı parçaları kendisi birleştirmesin; colcon testleri örneğin hep çalıştığını gösterir. |
+| **Kopyalanacak bütün bir pakettir**: model ve kablolaması, sketch, PlatformIO projesi ve test. | Yeni kullanıcı parçaları kendisi birleştirmesin; colcon testleri örneğin hep çalıştığını gösterir. |
 | **Pinler Uno'da, ESP32-S3'te ve model dosyasında aynıdır.** | Kodda karta göre ayrılan satır kalmaz. 2 ve 3, Uno'nun kesme alabilen tek pinleridir. |
 | **ROS ve launch dosyası yoktur**, `gz sim` ile açılır. | İlk denemede öğrenilecek şey azalır. |
 | **Kol yatay döner.** | Yerçekimi yük bindirmez, tek satırlık oransal denetim yeter. |
@@ -120,11 +120,9 @@ değişince o da elle değiştirilir. Gerçek kart için derleme (PlatformIO) de
 3. Seri hattın hızını, gecikmesini ve bayt kaybını taklit etmek.
 4. IMU'ya gürültü ve sıfır kayması eklemek: simülasyondaki jiroskop kusursuz, bu yüzden odometri
    gerçekte olacağından iyi görünüyor.
-5. `halzebo.yaml`'ı kaldırıp `app` ve `period_us`'yi model dosyasındaki `<plugin>`'e taşımak. Model, çalışan Gazebo'ya
-   sonradan eklenince (ROS'taki yol) dosyanın göreli yolu bulunamıyor. Yapılınca yukarıdaki YAML kararı da değişir.
-6. Komponent paylaşmayı kolaylaştırmak: kopyalanacak örnek bir komponent paketi, kısa bir anlatım ve ek kitaplık isteyen
+5. Komponent paylaşmayı kolaylaştırmak: kopyalanacak örnek bir komponent paketi, kısa bir anlatım ve ek kitaplık isteyen
    komponentler. Bugün `DEVICES` yalnızca kaynak dosyası taşıyor, komponentin kitaplığını kullanan proje bağlamak
    zorunda; kaynakları ve kitaplıkları taşıyan bir CMake `INTERFACE` hedefi denendi, derleniyor.
-7. Eksik Arduino işlevleri: `pulseIn` (HC-SR04), `shiftIn`, `shiftOut`, `tone` ve `Servo`. Yaygın kitaplıklardan HX711
+6. Eksik Arduino işlevleri: `pulseIn` (HC-SR04), `shiftIn`, `shiftOut`, `tone` ve `Servo`. Yaygın kitaplıklardan HX711
    `shiftIn`, SSD1306 `util/delay.h`, SerialTransfer `Wire.onReceive` olmadığı için derlenmiyor.
-8. Lisans seçmek: lisanssız kodu başkası kullanamaz. ArduinoCore-API'nin LGPL 2.1 olması hesaba katılmalı.
+7. Lisans seçmek: lisanssız kodu başkası kullanamaz. ArduinoCore-API'nin LGPL 2.1 olması hesaba katılmalı.

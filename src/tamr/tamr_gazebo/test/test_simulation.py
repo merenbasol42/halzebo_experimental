@@ -91,8 +91,7 @@ def run(folder, sequence):
     serial = folder / "mcu"
     urdf = folder / "tamr.urdf"
     urdf.write_text(xacro.process_file(str(MODEL), mappings={
-        "mcu_port": str(serial),
-        "mcu_config": str(share("tamr_firmware") / "gazebo" / "halzebo.yaml")}).toxml())
+        "sim": "true", "mcu_port": str(serial)}).toxml())
     world = folder / "world.sdf"
     world.write_text(WORLD.format(urdf=urdf))
     fixture = TestFixture(str(world))

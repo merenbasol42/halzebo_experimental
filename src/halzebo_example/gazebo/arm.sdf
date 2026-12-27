@@ -98,7 +98,8 @@
       </joint>
 
       <plugin filename="halzebo-system" name="halzebo::System">
-        <config>halzebo.yaml</config>
+        <app>libhalzebo_example.so</app>   <!-- CMakeLists.txt'te derlenen Arduino kodu -->
+        <period_us>1000</period_us>   <!-- Kod en çok bu kadar aralıkla çalışır; fizik adımının tam katı olmalı -->
         <serial>/tmp/halzebo-arm</serial>   <!-- kartın seri portu: cat /tmp/halzebo-arm -->
 
         <!-- Karta takılı komponentler. Pin numaraları arm/arm.ino'nun kullandıklarıdır -->
