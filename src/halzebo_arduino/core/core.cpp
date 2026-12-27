@@ -17,6 +17,7 @@
 
 #include "Arduino.h"
 #include "halzebo/host.h"
+#include "halzebo/i2c_bus.hpp"
 
 halzebo::SerialPort Serial;
 
@@ -188,10 +189,12 @@ extern "C" __attribute__((visibility("default"))) halzebo_app_t HALZEBO_BIND(
 {
     host = *table;
     return {init_board, [] { swapcontext(&gazebo, &sketch); },
-            [](void*, std::uint64_t) {
+            [](void* ecm, std::uint64_t model) {
                 if (!running) {
                     check_wiring();
+                    halzebo::check_i2c();
                 }
+                halzebo::update_i2c(ecm, model);
             }};
 }
 

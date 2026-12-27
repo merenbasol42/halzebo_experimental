@@ -1,4 +1,5 @@
-# halzebo_add_sketch(<ad> <sketch klasörü> [LIBRARIES <kitaplık klasörü>...])
+# halzebo_add_sketch(<ad> <sketch klasörü> [LIBRARIES <kitaplık klasörü>...]
+#                    [DEVICES <kaynak>...])
 #
 # Arduino sketch'ini, Halzebo eklentisinin yükleyebileceği lib<ad>.so olarak derler. Klasör iki
 # türlü olabilir:
@@ -9,10 +10,13 @@
 #
 # LIBRARIES: indirilmiş Arduino kitaplıklarının klasörleri; kaynakları src/ altında ya da
 # doğrudan klasörün içinde olabilir.
+#
+# DEVICES: karta takılı çiplerin simüle karşılıkları (halzebo/i2c_device.hpp). Gazebo'ya bağlanırlar;
+# sketch'in klasörünün dışında tutun ki gerçek kart için derlenmesinler.
 set(_halzebo_arduino_dir "${CMAKE_CURRENT_LIST_DIR}/..")
 
 function(halzebo_add_sketch name folder)
-  cmake_parse_arguments(ARG "" "" "LIBRARIES" ${ARGN})
+  cmake_parse_arguments(ARG "" "" "LIBRARIES;DEVICES" ${ARGN})
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   get_filename_component(dir "${_halzebo_arduino_dir}" REALPATH)
   set(api "${dir}/third_party/ArduinoCore-API")
@@ -61,11 +65,15 @@ function(halzebo_add_sketch name folder)
   set_source_files_properties(${api}/api/Common.cpp ${api}/api/IPAddress.cpp ${api}/api/Print.cpp
     ${api}/api/Stream.cpp ${api}/api/String.cpp PROPERTIES COMPILE_DEFINITIONS HOST)
 
-  add_library(${name} SHARED ${sources} "${dir}/core/core.cpp" ${foreign})
+  add_library(${name} SHARED ${sources} ${ARG_DEVICES} "${dir}/core/core.cpp" "${dir}/core/spi.cpp" "${dir}/core/wire.cpp"
+    ${foreign})
   target_include_directories(${name} PRIVATE "${dir}/core" "${folder}")
   target_include_directories(${name} SYSTEM PRIVATE
     "${api}" "${api}/api/deprecated" "${api}/api/deprecated-avr-comp" ${library_dirs})
   target_link_libraries(${name} PRIVATE halzebo::hal)
+  if(ARG_DEVICES)
+    target_link_libraries(${name} PRIVATE gz-sim8::gz-sim8)
+  endif()
   target_compile_definitions(${name} PRIVATE ARDUINO=10819 ARDUINO_ARCH_GAZEBO)
   # Karşılığı olmayan bir Arduino işlevi, simülasyon açılırken değil derlenirken belli olsun
   target_link_options(${name} PRIVATE -Wl,--no-undefined)

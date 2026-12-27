@@ -42,6 +42,9 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 | **Enkoder tikleri A/B kenarlarına çevrilir ve sırayla kesme olarak verilir.** Pinler YAML'da `a` ve `b`'dir. | Kullanıcının enkoder kodu da denenmiş olur. Bir aralığın bütün kenarları aynı anda gelir. | `core.cpp`, `Config.cc` |
 | **`Serial` baud hızında gönderir**, 64 baytlık tampon dolunca bekletir. | 9600 baud'da çok yazmanın `loop()`'u yavaşlatması sık bir hatadır, simülasyonda da görülmeli. Alma yönünde hız sınırı yoktur. | `core.cpp` |
 | **Karşılığı olmayan işlev derlenmez.** | Boş bir `analogRead`, çalışıyormuş gibi görünürdü. | `core.cpp` |
+| **Halzebo kartın donanımını sağlar, karta takılan çipi proje yazar.** Aygıt, `Wire`'ın arkasında bayt düzeyinde konuşan bir C++ sınıfıdır. | Kartın hatları sonlu, çipler sonsuzdur. Bayt düzeyi, çipin hazır kitaplığının da değişmeden çalışmasını ve ölçek, birim, eksen hatalarının görülmesini sağlar. Bedeli: kullanıcı veri sayfası okur. MPU6050 yalnızca örnektir, bir aygıt listesi tutulmayacak. | `i2c_device.hpp`, `wire.cpp` |
+| **Aygıtın adresi YAML'da değil, sınıfın yanında yazılır.** | Aygıt zaten derlenen koddur; ayrı bir ad kaydı gerekmez. | `I2cConnection` |
+| **I2C Uno'nunki gibidir**: 32 bayt, `setClock()` hızında. SPI hattı vardır ama boştur. | Her kartta geçerli en dar sınır budur. SPI.h'yi yalnızca I2C kullanan kitaplıklar da ister; hattı kullanan uyarılır. | `Wire.h`, `SPI.h` |
 | **`Print`, `Stream` ve `String`, Arduino'nun kendi [ArduinoCore-API](https://github.com/arduino/ArduinoCore-API)'sinden değiştirilmeden kopyalanır.** | Davranışları gerçek kartlarla aynı olsun. Lisansı LGPL 2.1'dir; Halzebo'nun lisansı seçilirken hesaba katılmalıdır. | `third_party/` |
 | **Sketch bir `.ino` klasörü ya da yalnızca `.cpp` içeren bir klasördür.** `.ino` varsa Arduino IDE'nin, yoksa PlatformIO'nun `src/` kuralları geçerlidir. | Eldeki proje, dosyaları taşınmadan simülasyona bağlanır. | `halzebo_add_sketch.cmake` |
 | **Çekirdek her sketch'le birlikte derlenir**, ortak kitaplık değildir. | Arduino'da her şey genel değişkendir; iki robotun durumu karışmaz. | `halzebo_add_sketch.cmake` |
@@ -100,7 +103,7 @@ hangi adımda ulaştığı ROS'un ve işletim sisteminin zamanlamasına bağlıd
 
 ## Sıradaki adımlar
 
-1. `tamr`'ı Arduino'ya taşımak: enkoder kitaplığı ve `Wire` üzerinden IMU gerekir. Sonra `hal.hpp` ve ESP32 kodu silinir.
+1. `tamr`'ı Arduino'ya taşımak: enkoder kitaplığı ve `Wire` üzerinden okunan bir IMU gerekir. Sonra `hal.hpp` ve ESP32 kodu silinir.
 2. Yük altında denemek: ileri besleme yüksüz robota göredir.
 3. ESP32-S3'e gerçek motor sürücüsü, enkoder ve IMU bağlamak; kart şimdilik sanal tekerleklerle denendi.
 4. Seri hattın hızını, gecikmesini ve bayt kaybını taklit etmek.

@@ -2,7 +2,7 @@
 /// @brief Arduino'nun Gazebo kartı. Sketch bunu gerçek karttaki gibi görür; işlevlerin
 ///        karşılığı core.cpp'dedir, pinlerin neye bağlı olduğu halzebo.yaml'da.
 ///
-/// Karşılığı olmayan bir işlev (analogRead, tone, Wire...) derlenirken ya da bağlanırken hata
+/// Karşılığı olmayan bir işlev (analogRead, tone, Servo...) derlenirken ya da bağlanırken hata
 /// verir: simülasyonda sessizce hiçbir şey yapmayan işlev yoktur.
 
 #pragma once
@@ -53,6 +53,11 @@ public:
     void flush() override;
     size_t write(uint8_t byte) override { return write(&byte, 1); }
     size_t write(const uint8_t* data, size_t size) override;
+    // Bunlar olmadan write(0), sıfır mı boş gösterici mi belli olmadığı için derlenmez
+    size_t write(int value) { return write(static_cast<uint8_t>(value)); }
+    size_t write(unsigned value) { return write(static_cast<uint8_t>(value)); }
+    size_t write(long value) { return write(static_cast<uint8_t>(value)); }
+    size_t write(unsigned long value) { return write(static_cast<uint8_t>(value)); }
     using Print::write;
     operator bool() override { return baud_ != 0; }
 

@@ -48,6 +48,9 @@ void runCommand(int command) {
       delay(2);
       report("acik", ticks);
       break;
+    case 'z':  // sıfır yazmak, gerçek kartlarda olduğu gibi derlenir
+      Serial.write(0);
+      break;
     case 'b':
       report("buton", pressedAt);
       break;

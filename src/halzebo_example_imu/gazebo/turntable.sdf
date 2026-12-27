@@ -1,0 +1,111 @@
+<?xml version="1.0"?>
+<!-- Üstünde MPU6050 olan motorlu döner tabla. Açmak için: gz sim -r turntable.sdf -->
+<sdf version="1.10">
+  <world name="turntable">
+    <physics name="1ms" type="ode"><max_step_size>0.001</max_step_size></physics>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+
+    <light name="sun" type="directional">
+      <pose>0 0 10 0 0 0</pose>
+      <direction>-0.4 0.3 -0.9</direction>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <cast_shadows>true</cast_shadows>
+    </light>
+
+    <!-- Sade pencere: yalnızca sahne ve oynat/duraklat düğmesi. Bu bölümü silerseniz Gazebo'nun
+         bütün araçlarıyla açılır, ama kamera uzakta başlar -->
+    <gui>
+      <plugin filename="MinimalScene" name="3D View">
+        <gz-gui>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="string" key="state">docked</property>
+        </gz-gui>
+        <engine>ogre2</engine>
+        <scene>scene</scene>
+        <ambient_light>0.4 0.4 0.4</ambient_light>
+        <background_color>0.8 0.8 0.8</background_color>
+        <camera_pose>-0.6 0 0.7 0 0.75 0</camera_pose>
+      </plugin>
+      <plugin filename="GzSceneManager" name="Scene Manager">
+        <gz-gui>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="InteractiveViewControl" name="Interactive view control">
+        <gz-gui>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="WorldControl" name="World control">
+        <gz-gui>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="bool" key="resizable">false</property>
+          <property type="double" key="height">72</property>
+          <property type="double" key="z">1</property>
+          <property type="string" key="state">floating</property>
+          <anchors target="3D View">
+            <line own="left" target="left"/>
+            <line own="bottom" target="bottom"/>
+          </anchors>
+        </gz-gui>
+        <play_pause>true</play_pause>
+        <step>true</step>
+        <start_paused>true</start_paused>
+      </plugin>
+    </gui>
+
+    <model name="turntable">
+      <joint name="fix" type="fixed"><parent>world</parent><child>base</child></joint>
+
+      <link name="base">
+        <pose>0 0 0.05 0 0 0</pose>
+        <visual name="body">
+          <geometry><cylinder><radius>0.06</radius><length>0.1</length></cylinder></geometry>
+          <material><ambient>0.3 0.3 0.35 1</ambient><diffuse>0.3 0.3 0.35 1</diffuse></material>
+        </visual>
+      </link>
+
+      <link name="table">
+        <pose relative_to="table_joint">0 0 0.01 0 0 0</pose>
+        <inertial>
+          <mass>0.5</mass>
+          <inertia><ixx>0.003</ixx><iyy>0.003</iyy><izz>0.006</izz></inertia>
+        </inertial>
+        <visual name="plate">
+          <geometry><cylinder><radius>0.15</radius><length>0.02</length></cylinder></geometry>
+          <material><ambient>0.8 0.8 0.8 1</ambient><diffuse>0.8 0.8 0.8 1</diffuse></material>
+        </visual>
+        <visual name="stripe">
+          <pose>0.07 0 0.011 0 0 0</pose>
+          <geometry><box><size>0.14 0.02 0.002</size></box></geometry>
+          <material><ambient>0.9 0.4 0.1 1</ambient><diffuse>0.9 0.4 0.1 1</diffuse></material>
+        </visual>
+        <visual name="mpu6050">
+          <pose>0 0 0.013 0 0 0</pose>
+          <geometry><box><size>0.02 0.016 0.006</size></box></geometry>
+          <material><ambient>0.1 0.2 0.7 1</ambient><diffuse>0.1 0.2 0.7 1</diffuse></material>
+        </visual>
+      </link>
+
+      <joint name="table_joint" type="revolute">
+        <pose relative_to="base">0 0 0.05 0 0 0</pose>
+        <parent>base</parent>
+        <child>table</child>
+        <axis><xyz>0 0 1</xyz></axis>
+      </joint>
+
+      <plugin filename="halzebo-system" name="halzebo::System">
+        <config>halzebo.yaml</config>
+        <serial>/tmp/halzebo-turntable</serial>   <!-- kartın seri portu -->
+      </plugin>
+    </model>
+  </world>
+</sdf>

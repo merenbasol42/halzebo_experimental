@@ -7,8 +7,8 @@ katmanı) ve Gazebo kelimelerinin birleşiminden gelir; HAL olarak Arduino'yu ku
 
 > **Durum:** Erken deneme. Bu repo Halzebo'nun geliştirildiği çalışma alanıdır, kendi reposu değildir.
 >
-> - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder ve anahtar okuyor, LED yakıyor, seri porttan haberleşiyor. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
-> - **Henüz yok:** gerçek motorlarla deneme, `analogRead`, `Servo`, `Wire` (I2C) ve `SPI`, PWM ve yön pinli olandan başka motor sürücüsü, aynı kodu birden çok robotta çalıştırma.
+> - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder ve anahtar okuyor, LED yakıyor, seri porttan haberleşiyor. I2C'ye takılan çipleri kendiniz simüle edebiliyorsunuz. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
+> - **Henüz yok:** gerçek motorlarla deneme, `analogRead`, `Servo`, SPI aygıtları, PWM ve yön pinli olandan başka motor sürücüsü, aynı kodu birden çok robotta çalıştırma.
 
 ## 5 dakikada başla
 
@@ -122,6 +122,7 @@ Pin numaraları `halzebo.yaml`'da neye bağlandıysa onu sürer ya da okur:
 | `digitalWrite(8, ...)` | motorun `dir: 8`'i ya da `outputs` |
 | `digitalRead(4)`, `attachInterrupt(...)` | `inputs` ya da enkoderin `a` ve `b`'si |
 | `Serial` | model dosyasındaki `<serial>` yolunda sanal port |
+| `Wire` | YAML'da değildir; aygıtı siz yazarsınız: [Kendi I2C aygıtınız](#kendi-i2c-aygıtınız) |
 
 ```yaml
 encoders:
@@ -148,6 +149,47 @@ gerekenler:
 
 Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için `gz sim -s -r` ile penceresiz açın,
 `sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break loop` ve `continue` yazın.
+
+## Kendi I2C aygıtınız
+
+Halzebo kartın donanımını sağlar; karta takılan çipi proje yazar. Çip, Gazebo'dan ölçtüğünü yazmaçlarına koyan
+bir sınıftır:
+
+```cpp
+// gazebo/tmp102.cpp
+#include "halzebo/i2c_device.hpp"
+
+class SimulatedTmp102 : public halzebo::I2cRegisters {
+public:
+    // Açılışta ve sketch her sürdürülmeden önce çağrılır
+    void update(gz::sim::EntityComponentManager&, const gz::sim::Model&) override
+    {
+        set_be16(0x00, 25.0 * 256);   // 0 numaralı yazmaç: sıcaklık, yüksek bayt önce
+    }
+};
+static halzebo::I2cConnection<SimulatedTmp102> sensor{0x48};   // adresi
+```
+
+```cmake
+halzebo_add_sketch(${PROJECT_NAME} my_sketch DEVICES gazebo/tmp102.cpp)
+```
+
+Sketch bunu bilmez: `Wire` ya da çipin hazır kitaplığıyla, gerçek çipten okur gibi okur. Bütün bir örnek
+[`halzebo_example_imu`](src/halzebo_example_imu)'dur: simüle MPU6050
+([`mpu6050.cpp`](src/halzebo_example_imu/gazebo/mpu6050.cpp)) ve onu hazır bir kitaplıkla okuyarak tabla döndüren
+sketch:
+
+```bash
+colcon build --symlink-install --packages-up-to halzebo_example_imu && source install/setup.bash
+gz sim -r src/halzebo_example_imu/gazebo/turntable.sdf   # ölçülenler: cat /tmp/halzebo-turntable
+```
+
+- **Yazmaçları çipin veri sayfasından alın.** Hiç `set` edilmemiş yazmaca dokunan sketch için terminale bir uyarı yazılır.
+- **Yazınca ya da okununca bir şey olan yazmaçlar** (sıfırlama biti gibi) için `on_write` ve `on_read`'i ezin.
+- **Yazmaç düzenine uymayan çipler** `halzebo::I2cDevice`'tan türer, ham baytları `write` ve `read` ile işler.
+- **Hattın süresi sayılır.** 100 kHz'de 14 bayt okumak 1,5 ms sürer, `loop()` simülasyonda da yavaşlar.
+- **Veri sayfasını yanlış anlarsanız** aynı hata hem sketch'te hem simüle çipte olabilir ve simülasyon bunu göstermez.
+  Sketch'te hazır kitaplık kullanmak bu olasılığı azaltır.
 
 ## Arduino'suz yol: `hal.hpp`
 
@@ -217,7 +259,7 @@ ros2 launch tamr_gazebo sim.launch.py slam:=true
 
 Çalıştırma, ESP32'ye yükleme ve paketler: [src/tamr/README.md](src/tamr/README.md).
 
-`tamr` ve `halzebo_example`, `halzebo` ile `halzebo_arduino`'yu kullanır, tersi olmaz: Halzebo olgunlaştığında kendi reposuna
+`tamr` ve örnekler, `halzebo` ile `halzebo_arduino`'yu kullanır, tersi olmaz: Halzebo olgunlaştığında kendi reposuna
 böyle taşınabilecek. Kararlar ve nedenleri: [docs/tasarim.md](docs/tasarim.md).
 
 ## Test
