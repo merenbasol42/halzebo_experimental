@@ -57,6 +57,9 @@ bool connected(std::uint8_t pin);  ///< Pini kullanan bir komponent var
 bool driven(std::uint8_t pin);     ///< Pine yazan bir komponent var
 bool level(std::uint8_t pin);      ///< Pinin şu anki seviyesi
 
+/// Pinde ölçülecek gerilim, 0..1. Kodun sürdüğü pinde PWM'in ortalaması değil, o anki seviyedir.
+double voltage(std::uint8_t pin);
+
 /// Pinin yeni oranı; değiştiyse komponentlere haber verir
 void set(std::uint8_t pin, double duty);
 

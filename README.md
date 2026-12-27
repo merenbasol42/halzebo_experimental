@@ -7,8 +7,8 @@ katmanı) ve Gazebo kelimelerinin birleşiminden gelir; HAL olarak Arduino'yu ku
 
 > **Durum:** Erken deneme. Bu repo Halzebo'nun geliştirildiği çalışma alanıdır, kendi reposu değildir.
 >
-> - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder ve anahtar okuyor, LED yakıyor, seri porttan haberleşiyor. Kendi komponentinizi (motor sürücüsü, sensör, I2C ya da SPI çipi) yazabiliyorsunuz. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
-> - **Henüz yok:** gerçek motorlarla deneme, `analogRead`, `Servo`, ikinci bir seri port (`Serial1`), aynı kodu birden çok robotta çalıştırma.
+> - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder, anahtar ve potansiyometre okuyor, LED yakıyor, seri porttan haberleşiyor. Kendi komponentinizi (motor sürücüsü, sensör, I2C ya da SPI çipi) yazabiliyorsunuz. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
+> - **Henüz yok:** gerçek motorlarla deneme, `Servo`, ikinci bir seri port (`Serial1`), aynı kodu birden çok robotta çalıştırma.
 
 ## 5 dakikada başla
 
@@ -135,6 +135,7 @@ Sık kullanılanlar [`halzebo_components`](src/halzebo_components/components) pa
 | `HalzeboMotor` | DC motor ve PWM/yön sürücüsü | yukarıdakiler | `analogWrite(9, ...)`, `digitalWrite(8, ...)` |
 | `HalzeboEncoder` | A/B enkoder | `a`, `b`, `joint`, `ticks_per_rev` | `attachInterrupt(...)` |
 | `HalzeboSwitch` | Sınır anahtarı | `pin`, `joint`, `above` ya da `below` (rad ya da m) | `digitalRead(4)`, `attachInterrupt(...)` |
+| `HalzeboPotentiometer` | Ekleme bağlı potansiyometre | `pin`, `joint`, `min`, `max` (0 ve en büyük değerin okunduğu yer, rad ya da m) | `analogRead(A0)` |
 | `HalzeboButton` | Buton | `pin`, `topic` | `digitalRead(5)`, `attachInterrupt(...)` |
 | `HalzeboLed` | LED ya da röle | `pin`; `visual`, `topic` ya da ikisi | `digitalWrite(13, ...)` |
 
@@ -162,9 +163,12 @@ gerekenler:
 - **Kesmeler `period_us` aralıklarında, topluca gelir.** O aralıktan kısa darbeler de kesme olur, ama
   `loop()` içindeki `digitalRead` onları göremez. Enkoderi kesmeyle okuyun, yoksa tik kaçırırsınız.
 - **`int` 32 bittir,** Uno'da 16. Uno'daki taşma hatası simülasyonda görülmez.
+- **`analogRead` 0 ile 1023 arasında okur,** Uno'daki gibi. ESP32'de ise 0 ile 4095 arasındadır; aynı kod orada da
+  doğru okusun diye `setup()`'ta `analogReadResolution(10)` çağırın. Uno'da bu işlev yoktur, satırı `#ifndef __AVR__`
+  ile ayırın. `A0`, model dosyasında 14 numaralı pindir, `A1` 15, böyle sürer.
 - **Karta özel kod derlenmez:** `PORTB` gibi yazmaçlar, ESP32'nin `ledc` işlevleri, FreeRTOS. Böyle satırları
   `#ifndef ARDUINO_ARCH_GAZEBO` ile ayırabilirsiniz. Henüz karşılığı olmayan Arduino işlevleri de derlenirken
-  `undefined reference to 'analogRead'` gibi bir hata verir, sessizce boş çalışmaz.
+  `undefined reference to 'tone(unsigned char, ...)'` gibi bir hata verir, sessizce boş çalışmaz.
 
 Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için `gz sim -s -r` ile penceresiz açın,
 `sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break loop` ve `continue` yazın.

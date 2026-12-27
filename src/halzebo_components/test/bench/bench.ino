@@ -38,6 +38,7 @@ void loop() {
       report(digitalRead(BELOW));
       report(edges);
       break;
+    case 'a': report(analogRead(A0)); break;
     case 'b': report(digitalRead(BUTTON)); break;
   }
 }

@@ -279,6 +279,7 @@ sürdüğünü Halzebo belirler:
 |---|---|
 | `delay(5)` | 5 ms |
 | `millis()`, `micros()`, `digitalRead()`, `yield()` | 10 µs |
+| `analogRead()` | 100 µs |
 | `loop()`'un bir turu | 10 µs, artı içindekiler |
 | `digitalWrite()`, `analogWrite()`, hesaplar | 0 |
 | `Serial.print()` | 64 baytlık tampon dolana kadar 0, sonra baud hızında bekletir |
@@ -310,19 +311,22 @@ HalzeboMotor"]
 HalzeboEncoder"]
     Q -->|"Tek giriş pini"| I["Hazır
 HalzeboSwitch, HalzeboButton"]
+    Q -->|"Analog pin"| A["Hazır
+HalzeboPotentiometer"]
     Q -->|"Tek çıkış pini"| O["Hazır
 HalzeboLed"]
     Q -->|"Başka biçimde pinlerle
-L298N, step motor..."| P["Sizin C++ sınıfınız
+L298N, step motor,
+analog sensör..."| P["Sizin C++ sınıfınız
 halzebo::Component"]
     Q -->|"I2C ya da SPI"| D["Sizin C++ sınıfınız
 halzebo::Component"]
-    Q -->|"Analog, CAN"| N["Henüz yok"]
+    Q -->|"CAN"| N["Henüz yok"]
 
     classDef hazir fill:#fff3bf,stroke:#e67700,color:#212529
     classDef cpp fill:#d0ebff,stroke:#1971c2,color:#212529
     classDef yok fill:#ffe3e3,stroke:#c92a2a,color:#212529
-    class M,E,I,O hazir
+    class M,E,I,A,O hazir
     class D,P cpp
     class N yok
 ```
@@ -334,6 +338,7 @@ halzebo::Component"]
 | `HalzeboMotor` | DC motor ve PWM/yön sürücüsü | `pwm`, `dir`, `joint`, `stall_torque`, `no_load_speed`, `max_torque` | Ekleme tork uygular |
 | `HalzeboEncoder` | A/B enkoder | `a`, `b`, `joint`, `ticks_per_rev` | Eklemin hareketini tike çevirir |
 | `HalzeboSwitch` | Sınır anahtarı | `pin`, `joint`, `above` ya da `below` | Eklem eşiği geçince pini yükseltir |
+| `HalzeboPotentiometer` | Ekleme bağlı potansiyometre | `pin`, `joint`, `min`, `max` | Eklemin konumunu analog gerilime çevirir |
 | `HalzeboButton` | Buton | `pin`, `topic` | Sizin Gazebo konusuna yolladığınız değeri pine verir |
 | `HalzeboLed` | LED ya da röle | `pin`; `visual`, `topic` ya da ikisi | Pin yüksekken modeldeki parçayı parlatır, seviyesini konuda yayınlar |
 
@@ -361,7 +366,7 @@ halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS})
 ayrıcalığı yoktur, sizin kullanacağınız araçla yazılmışlardır. Birini biraz değiştirmek isterseniz dosyasını projenize
 kopyalayıp sınıfın adını değiştirin.
 
-**Henüz eklenemeyenler:** analog sensör (`analogRead`), `Servo`, CAN ya da ikinci bir seri port kullananlar. Bunlar
+**Henüz eklenemeyenler:** `Servo`, CAN ya da ikinci bir seri port kullananlar. Bunlar
 kartın özellikleridir, önce sanal karta eklenmeleri gerekir.
 
 ### Kendi pin komponentiniz: L298N
@@ -496,15 +501,43 @@ Aynı kod Uno ve ESP32-S3 için derlendi, ama gerçek L298N ve motorla hiç dene
 | `pin.level()` | Pin yüksek mi? | LED, röle |
 | `pin.on_change(...)` | Pin her değiştiğinde haber verir | Step motorun STEP darbeleri |
 | `pin.write(true)` | Pini komponent sürer, kod `digitalRead` ya da kesmeyle görür | Enkoder, anahtar |
+| `pin.write_analog(0.33)` | Pindeki gerilimi komponent belirler, kod `analogRead` ile okur | Potansiyometre, pil gerilimi |
 
 - **`on_change` kısa darbeleri de yakalar.** Kod 1 ms içinde 50 darbe yollarsa 50'sinin de yükselişi ve düşüşü,
   mikrosaniye zamanıyla gelir. Yalnızca `level()`'e bakan komponent bunları kaçırır. Bu işlevin içinde Gazebo'ya
   erişemezsiniz; darbeleri sayın, sayıyı `update()` içinde kullanın.
-- **`write` eden komponent ilk seviyeyi `configure()` içinde yazar.** Unutursanız Halzebo bunu söyler.
+- **`write` ya da `write_analog` eden komponent ilk seviyeyi `configure()` içinde yazar.** Unutursanız Halzebo bunu söyler.
 - **Arka arkaya yazılan kenarların her biri kesme olur.** Kesme işlevi pinleri o kenarın anındaki hâliyle okur.
 - **`update()` koddan hemen önce çalışır.** Kod sensörün o adımdaki değerini görür; motor ise yeni PWM'i bir fizik adımı
   (1 ms) sonra uygular.
 - **Eklemin konumu ve hızı ilk `update()`'te henüz boştur.** Gazebo onları ilk fizik adımında hesaplar.
+
+### Analog sensör
+
+Analog pinde yalnızca yüksek ve düşük değil, aradaki gerilimler de vardır. Kart gerilimi ölçüp sayıya çevirir. Komponent
+gerilimin kendisini değil, **kartın ölçebildiği en yüksek gerilime oranını** yazar. 3,3 V'luk kartta 1,1 V veren bir
+sensör:
+
+```cpp
+void update(gz::sim::EntityComponentManager&) override { pin_.write_analog(1.1 / 3.3); }
+```
+
+| Adım | Ne olur? |
+|---|---|
+| Komponent | Pine 0,333 yazar |
+| Sanal kart | 0,333 × 1024 = 341,3; kesri atar |
+| Kod | `analogRead(A0)` 341 döndürür |
+
+Çalışan bir komponent için [`potentiometer.cpp`](../src/halzebo_components/components/potentiometer.cpp)'ye bakın.
+
+- **`A0`, model dosyasında `<pin>14</pin>`'dir**, `A7` 21'e kadar sırayla gider. Uno'da da böyledir. ESP32-S3'te `A0` 1
+  numaralı pindir; bu yüzden kodda numara değil `A0` yazın.
+- **ESP32 başka sayı okur.** Orada en büyük değer 1023 değil 4095'tir. 1023'e göre yazılmış kod simülasyonda doğru, ESP32'de
+  dört kat yanlış çalışır. `setup()`'ta `analogReadResolution(10)` çağırırsanız ikisi de 1023'e kadar okur. Uno'da bu işlev
+  yoktur, satırı `#ifndef __AVR__` ile ayırın.
+- **Ölçüm kusursuzdur.** Gürültü, ESP32'nin uçlara yakın gerilimleri eğri ölçmesi gibi kusurlar simülasyonda yoktur. Gürültüyü denemek
+  isterseniz onu komponentte kendiniz ekleyin.
+- **Kodun PWM verdiği pini `analogRead` ile okumak** ortalamayı vermez, o anki seviyeyi verir: ya 0 ya en büyük değer.
 
 ## 6. I2C ve SPI komponenti nasıl yazılır?
 
@@ -939,7 +972,8 @@ Kural şudur: **hiçbir şey çalışıyormuş gibi görünmez.** Aşağıdakile
 | I2C adresini yanlış yazmak | `I2C: 0x30 adresinde komponent yok (takılı olanlar: 0x31).` |
 | SPI'da CS pinini LOW yapmayı unutmak | `SPI: seçili komponent yok, okunan her bayt 0xFF'tir. Kod önce CS pinini LOW yapmalı (takılı olanlar: CS pini 10).` |
 | Komponentte tanımlanmamış bir yazmacı okumak | `I2C 0x68: kod 0x77 yazmacını okudu, ama komponentte bu yazmaç yok.` |
-| Henüz karşılığı olmayan `analogRead` | Derlenmez: `arm.ino:39: undefined reference to 'analogRead'` |
+| Henüz karşılığı olmayan `tone` | Derlenmez: `arm.ino:39: undefined reference to 'tone(unsigned char, ...)'` |
+| Komponentte `pin.write(0.3)` yazmak | Derlenmez; analog değer için `write_analog` vardır |
 
 Pin, I2C ve SPI uyarılarında kod çalışmayı sürdürür. YAML ve komponent hatalarında Gazebo açık kalır ama robot sürülmez; terminalde
 `MCU uygulaması çalışmıyor` yazar.
@@ -977,12 +1011,12 @@ Bugünkü durum:
 
 | | |
 |---|---|
-| ✅ Çalışıyor | Motor, enkoder, buton, LED, `Serial`, I2C ve SPI hatları; hepsi Gazebo'da, otomatik testleriyle |
+| ✅ Çalışıyor | Motor, enkoder, buton, LED, `analogRead`, `Serial`, I2C ve SPI hatları; hepsi Gazebo'da, otomatik testleriyle |
 | ✅ Çalışıyor | Pinle bağlanan kendi komponentiniz ([5. bölüm](#5-komponent-eklemek)); örneği L298N, Gazebo'da otomatik testli |
 | ✅ Çalışıyor | I2C ve SPI ile bağlanan kendi komponentiniz ([6. bölüm](#6-i2c-ve-spi-komponenti-nasıl-yazılır)); örnekleri MPU6050 ve MCP3008, Gazebo'da otomatik testli |
 | ✅ Çalışıyor | Bütün bir robot: [`tamr`](../src/tamr). Kart kodu Gazebo'da ROS 2 ile, gerçek ESP32-S3'te ise kartın taklit ettiği tekerleklerle denendi |
 | 🟡 Yarım | Örnekler Uno ve ESP32-S3 için derlendi, ama gerçek motor ya da sensörle hiç denenmedi |
-| ❌ Yok | `analogRead`, `Servo`, `Serial1` ve CAN; step motor yazılabilir ama hazır örneği yok |
+| ❌ Yok | `Servo`, `Serial1` ve CAN; step motor yazılabilir ama hazır örneği yok |
 
 [rapor.md](rapor.md) Arduino'ya geçmeden önce yazıldı. Ölçümleri `hal.hpp`'li sürümündür; "var olan kod olduğu gibi
 çalışmaz" gibi eleştirilerinin bir bölümü bugünkü yolla karşılandı.

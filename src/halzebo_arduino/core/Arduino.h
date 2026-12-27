@@ -2,7 +2,7 @@
 /// @brief Arduino'nun Gazebo kartı. Sketch bunu gerçek karttaki gibi görür; işlevlerin
 ///        karşılığı core.cpp'dedir, pinlere takılı komponentler model dosyasındadır.
 ///
-/// Karşılığı olmayan bir işlev (analogRead, tone, Servo...) derlenirken ya da bağlanırken hata
+/// Karşılığı olmayan bir işlev (tone, Servo...) derlenirken ya da bağlanırken hata
 /// verir: simülasyonda sessizce hiçbir şey yapmayan işlev yoktur.
 
 #pragma once
@@ -20,6 +20,9 @@ extern "C" {
 #endif
 void interrupts(void);
 void noInterrupts(void);
+/// analogRead'in bit sayısı, 1..31. Çağrılmazsa 10'dur (0..1023); ESP32'de 12'dir (0..4095).
+/// Uno'da bu işlev yoktur.
+void analogReadResolution(int bits);
 #ifdef __cplusplus
 }
 #endif
@@ -27,6 +30,11 @@ void noInterrupts(void);
 #define digitalPinToInterrupt(pin) (pin)
 #define NOT_AN_INTERRUPT (-1)
 #define LED_BUILTIN 13
+
+// Analog girişler Uno'daki numaralardadır: model dosyasında A0'ın karşılığı <pin>14</pin>.
+// Numaralar kartlar arasında değişir, sketch'te A0 yazın.
+__attribute__((unused)) static const uint8_t A0 = 14, A1 = 15, A2 = 16, A3 = 17, A4 = 18, A5 = 19,
+                                             A6 = 20, A7 = 21;
 
 // ESP32 ve ESP8266 kesme işlevlerini RAM'e koydurur; burada anlamı yoktur
 #define IRAM_ATTR

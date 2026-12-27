@@ -37,6 +37,8 @@ const std::string kEncoder = R"(<component type="HalzeboEncoder">
 const std::string kSwitches = R"(
     <component type="HalzeboSwitch"><pin>4</pin> <joint>axle</joint> <above>0.5</above></component>
     <component type="HalzeboSwitch"><pin>6</pin> <joint>axle</joint> <below>0.5</below></component>)";
+const std::string kPotentiometer = R"(<component type="HalzeboPotentiometer">
+    <pin>14</pin> <joint>axle</joint> <min>-1.0</min> <max>3.0</max></component>)";
 const std::string kButton =
     R"(<component type="HalzeboButton"><pin>5</pin> <topic>/test/button</topic></component>)";
 const std::string kLed = R"(<component type="HalzeboLed">
@@ -342,6 +344,25 @@ TEST(Switch, APressShorterThanThePeriodIsNotMissed)
     EXPECT_EQ(bench.ask(""), "0 1 2 ");
 }
 
+TEST(Potentiometer, FollowsTheJointAndStopsAtItsEnds)
+{
+    Bench bench(kPotentiometer);
+    EXPECT_EQ(bench.ask("a"), "256 ");  // 0 rad: aralığın dörtte biri
+    const auto turn = [&](double speed, int steps) {
+        bench.hold_speed = speed;
+        bench.run(steps);
+        bench.hold_speed = 0.0;
+        bench.run(20);
+        return bench.ask("a");
+    };
+    const std::string answer = turn(2.1, 500);
+    ASSERT_NEAR(bench.angles.back(), 1.05, 0.01);
+    const int expected = static_cast<int>((bench.angles.back() + 1.0) / 4.0 * 1024);
+    EXPECT_EQ(answer, std::to_string(expected) + " ");
+    EXPECT_EQ(turn(5.0, 1000), "1023 ");
+    EXPECT_EQ(turn(-10.0, 1000), "0 ");
+}
+
 TEST(Button, TheTopicSetsThePin)
 {
     Bench bench(kButton);
@@ -390,7 +411,7 @@ TEST(Led, ARelayNeedsNoVisual)
 
 TEST(Components, RestartWithTheWorld)
 {
-    Bench bench(kMotor + kEncoder + kSwitches + kButton + kLed);
+    Bench bench(kMotor + kEncoder + kSwitches + kPotentiometer + kButton + kLed);
     for (int i = 0; i < 3; ++i) {
         bench.send("fL");
         bench.run(500);
@@ -424,6 +445,7 @@ TEST(Components, SayWhatIsWrongInTheSdf)
     expect_error(changed(kSwitches, "<above>0.5</above>", ""), "tam olarak biri yazılmalı");
     expect_error(changed(kSwitches, "<above>", "<below>1</below><above>"),
                  "tam olarak biri yazılmalı");
+    expect_error(changed(kPotentiometer, "<min>-1.0", "<min>3.0"), "<min>, <max>'tan küçük olmalı");
     expect_error(changed(kButton, "<topic>/test/button</topic>", ""), "<topic> eksik");
     expect_error(changed(kLed, "<visual>led", "<visual>lamba"),
                  "modelde 'lamba' görseli yok. Modeldeki görseller: led");

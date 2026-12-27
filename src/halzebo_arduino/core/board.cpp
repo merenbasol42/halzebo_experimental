@@ -4,6 +4,7 @@
 #include "halzebo/board.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <memory>
 #include <stdexcept>
@@ -153,9 +154,14 @@ std::uint8_t Pin::connected_number() const
 
 double Pin::duty() const { return state().duties[connected_number()]; }
 
-void Pin::write(bool level)
+void Pin::write(bool level) { write_analog(level ? 1.0 : 0.0); }
+
+void Pin::write_analog(double ratio)
 {
     const std::uint8_t number = connected_number();
+    if (std::isnan(ratio)) {
+        fail(number, "komponentin yazdığı oran bir sayı değil (NaN)");
+    }
     const Pin*& writer = state().writers[number];
     if (writer != this) {
         if (writer) {
@@ -166,9 +172,10 @@ void Pin::write(bool level)
         }
         writer = this;
     }
-    if (level != this->level()) {
-        state().edges.push_back({number, level});
-        set(number, level ? 1.0 : 0.0);
+    const bool before = level();
+    set(number, std::clamp(ratio, 0.0, 1.0));
+    if (level() != before) {
+        state().edges.push_back({number, level()});
     }
 }
 
@@ -180,6 +187,7 @@ bool connected(std::uint8_t pin)
 
 bool driven(std::uint8_t pin) { return state().writers[pin]; }
 bool level(std::uint8_t pin) { return state().duties[pin] >= 0.5; }
+double voltage(std::uint8_t pin) { return driven(pin) ? state().duties[pin] : level(pin); }
 
 void set(std::uint8_t number, double duty)
 {

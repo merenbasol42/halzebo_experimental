@@ -1,5 +1,6 @@
 /// Bozuk komponent; neresinin bozuk olduğunu <fault> söyler.
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -30,6 +31,9 @@ class Faulty : public halzebo::Component {
     void update(gz::sim::EntityComponentManager&) override
     {
         pin_.write(false);
+        if (fault_ == "nan") {
+            pin_.write_analog(std::nan(""));
+        }
         if (fault_ == "unconnected") {
             other_.level();
         }

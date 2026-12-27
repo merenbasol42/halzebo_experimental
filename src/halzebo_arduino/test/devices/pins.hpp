@@ -13,5 +13,6 @@ struct Record {
     double duty = 0.0;           ///< Son update() anında PWM pini
     std::uint64_t time_us = 0;   ///< Son update() anında kartın saati
     bool button = false;         ///< Button'ın pine vereceği seviye
+    double analog = 0.0;         ///< Sensor'ün pine vereceği oran
     int ticks_to_send = 0;       ///< Enkoder sonraki update()'te bu kadar tik döner
 };

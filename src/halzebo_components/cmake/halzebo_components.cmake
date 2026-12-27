@@ -5,7 +5,7 @@
 #
 # Hepsi derlenir; hangisinin karta takılacağını model dosyasındaki <component>'ler belirler.
 set(HALZEBO_COMPONENTS "")
-foreach(_halzebo_component button encoder led motor switch)
+foreach(_halzebo_component button encoder led motor potentiometer switch)
   list(APPEND HALZEBO_COMPONENTS
     "${CMAKE_CURRENT_LIST_DIR}/../components/${_halzebo_component}.cpp")
 endforeach()

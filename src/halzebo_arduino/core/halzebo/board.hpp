@@ -6,13 +6,14 @@
 
 #include <cstdint>
 #include <functional>
+#include <type_traits>
 #include <utility>
 
 namespace halzebo::board {
 
 struct Change {
     std::uint64_t time_us;  ///< Değiştiği an, time_us() saatiyle
-    double duty;            ///< Yeni oran, 0..1
+    double duty;            ///< Yeni oran, 0..1; duty() ile aynı
     bool level() const { return duty >= 0.5; }
 };
 
@@ -43,6 +44,15 @@ public:
     /// yazılmalıdır; kart açıldığında pin bellidir ve pini kimin sürdüğü baştan denetlenir.
     /// Art arda yazılanlar kaybolmaz: her biri kodun kesme işlevine ayrı ayrı ulaşır.
     void write(bool level);
+
+    /// Analog çıkışlı sensör: pindeki gerilimin, kartın ölçebildiği en yüksek gerilime oranı, 0..1.
+    /// Kod onu analogRead ile okur. Aralığın dışı, gerçek çeviricideki gibi uçta kalır. digitalRead
+    /// ve kesmeler için 0,5'ten itibaren yüksektir. İlk değer yine configure() içinde yazılır.
+    void write_analog(double ratio);
+
+    /// write(0.3) sessizce "yüksek" olmasın diye derlenmez; write_analog kullanın
+    template <typename T, typename = std::enable_if_t<std::is_floating_point_v<T>>>
+    void write(T ratio) = delete;
 
 private:
     friend void set(std::uint8_t number, double duty);

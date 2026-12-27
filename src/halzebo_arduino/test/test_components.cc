@@ -14,7 +14,8 @@ const char* const kComponents = R"(
     <component type="Recorder"><step>4</step><pwm>5</pwm></component>
     <component type="SecondReader"><step>4</step></component>
     <component type="Encoder"><a>20</a><b>21</b></component>
-    <component type="Switch"><pin>22</pin></component>)";
+    <component type="Switch"><pin>22</pin></component>
+    <component type="Sensor"><pin>14</pin></component>)";
 
 class Components : public testing::Test {
 protected:
@@ -65,7 +66,45 @@ TEST_F(Components, SeeTheTimeOfThePhysicsStep)
 
 TEST_F(Components, FirstLevelIsThereBeforeSetup)
 {
-    EXPECT_EQ(plugin.written, "ilk 1\r\n");
+    EXPECT_EQ(plugin.written, "ilk 1\r\nilk 0\r\n");  // İkincisi: ilk update() 0 yazdı
+}
+
+/// 'o' komutunun yanıtı
+std::string analog(int value, int value_12_bit, int level, int rises)
+{
+    return "analog " + std::to_string(value) + "\r\n12 bit " + std::to_string(value_12_bit) +
+           "\r\nseviye " + std::to_string(level) + "\r\nyukselis " + std::to_string(rises) +
+           "\r\n";
+}
+
+TEST_F(Components, AnalogReadConvertsTheVoltage)
+{
+    const auto at = [&](double ratio) {
+        record->analog = ratio;
+        plugin.run(1);
+        return plugin.ask('o', 5);
+    };
+    EXPECT_EQ(at(0.0), analog(0, 0, 0, 0));
+    EXPECT_EQ(at(0.25), analog(256, 1024, 0, 0));
+    EXPECT_EQ(at(0.4999), analog(511, 2047, 0, 0));
+    EXPECT_EQ(at(0.5), analog(512, 2048, 1, 1));
+    EXPECT_EQ(at(0.75), analog(768, 3072, 1, 1));  // Yüksekken değişmesi yeni bir kenar değildir
+    EXPECT_EQ(at(1.0), analog(1023, 4095, 1, 1));
+    EXPECT_EQ(at(7.0), analog(1023, 4095, 1, 1));
+    EXPECT_EQ(at(-7.0), analog(0, 0, 0, 1));
+}
+
+TEST_F(Components, AnalogReadOfADigitalPinIsAllOrNothing)
+{
+    testing::internal::CaptureStderr();
+    EXPECT_EQ(plugin.ask('O', 5), "pwm 0\r\nyuksek 1023\r\nanahtar 1023\r\nbos 0\r\n");
+    const std::string output = testing::internal::GetCapturedStderr();
+    EXPECT_NE(output.find("pin 19: kod kullanıyor"), std::string::npos) << output;
+}
+
+TEST_F(Components, AnalogReadTakesTime)
+{
+    EXPECT_EQ(plugin.ask('s', 10), "sure 5010\r\n");
 }
 
 TEST_F(Components, InterruptsSeeEachEdgeAsItHappened)
@@ -156,6 +195,8 @@ TEST(ComponentWiring, RejectsFaultyComponents)
     EXPECT_NE(error_of(faulty("late_connect")).find("configure() içinde takılmalı"),
               std::string::npos);
     EXPECT_NE(error_of(faulty("unconnected")).find("takılmamış"), std::string::npos);
+    EXPECT_NE(error_of(faulty("nan")).find("pin 30: komponentin yazdığı oran bir sayı değil"),
+              std::string::npos);
     EXPECT_EQ(error_of(faulty("callback")), "haber alırken hata");
 }
 

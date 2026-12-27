@@ -99,6 +99,22 @@ private:
     Pin pin_;
 };
 
+class Sensor : public halzebo::Component {
+public:
+    void configure(const sdf::Element& sdf, const gz::sim::Model&,
+                   gz::sim::EntityComponentManager&) override
+    {
+        pin_.connect(halzebo::required<int>(sdf, "pin"));
+        pin_.write_analog(0.75);
+    }
+
+    void update(gz::sim::EntityComponentManager&) override { pin_.write_analog(record.analog); }
+
+private:
+    Pin pin_;
+};
+
+HALZEBO_COMPONENT(Sensor)
 HALZEBO_COMPONENT(Recorder)
 HALZEBO_COMPONENT(SecondReader)
 HALZEBO_COMPONENT(Encoder)

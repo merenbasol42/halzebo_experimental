@@ -6,10 +6,13 @@ const int ENCODER_B = 21;
 const int SWITCH_PIN = 22;
 
 volatile long ticks = 0;
+volatile int rises = 0;
 
 void setup() {
   Serial.begin(115200);
   report("ilk", digitalRead(SWITCH_PIN));
+  report("ilk", analogRead(A0));
+  attachInterrupt(digitalPinToInterrupt(A0), onAnalogRise, RISING);
   attachInterrupt(digitalPinToInterrupt(ENCODER_A), onA, CHANGE);
   attachInterrupt(digitalPinToInterrupt(ENCODER_B), onB, CHANGE);
 }
@@ -50,6 +53,30 @@ void runCommand(int command) {
       delay(2);
       report("acik", ticks);
       break;
+    case 'o':
+      report("analog", analogRead(A0));
+      analogReadResolution(12);
+      report("12 bit", analogRead(A0));
+      analogReadResolution(10);
+      report("seviye", digitalRead(A0));
+      report("yukselis", rises);
+      break;
+    case 'O':  // kodun ya da anahtarın sürdüğü pin ya 0 ya tam okunur
+      analogWrite(PWM_PIN, 102);
+      report("pwm", analogRead(PWM_PIN));
+      digitalWrite(PWM_PIN, HIGH);
+      report("yuksek", analogRead(PWM_PIN));
+      report("anahtar", analogRead(SWITCH_PIN));
+      report("bos", analogRead(A5));
+      break;
+    case 's': {
+      const unsigned long start = micros();
+      for (int i = 0; i < 50; ++i) {
+        analogRead(A0);
+      }
+      report("sure", micros() - start);
+      break;
+    }
     case 'w':  // komponentin sürdüğü pine kod yazamaz
       digitalWrite(SWITCH_PIN, LOW);
       analogWrite(SWITCH_PIN, 0);
@@ -65,5 +92,6 @@ void report(const char* name, long value) {
   Serial.println(value);
 }
 
+void onAnalogRise() { rises = rises + 1; }
 void onA() { ticks = ticks + (digitalRead(ENCODER_A) != digitalRead(ENCODER_B) ? 1 : -1); }
 void onB() { ticks = ticks + (digitalRead(ENCODER_A) == digitalRead(ENCODER_B) ? 1 : -1); }

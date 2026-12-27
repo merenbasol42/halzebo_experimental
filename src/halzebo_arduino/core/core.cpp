@@ -9,6 +9,7 @@
 
 #include <ucontext.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -25,6 +26,8 @@ namespace {
 // Saat okumak, pin okumak ya da loop()'un bir turu bu kadar sürmüş sayılır; aradaki hesabın
 // süresi yoktur. Gerçek kartların hiçbirine eşit değildir, Uno'ya yakındır.
 constexpr std::uint32_t kCallUs = 10;
+// Uno'da 0,11 ms sürer
+constexpr std::uint32_t kAnalogReadUs = 100;
 constexpr std::size_t kStackSize = 1024 * 1024;
 constexpr std::size_t kSerialBuffer = 64;
 
@@ -214,6 +217,24 @@ PinStatus digitalRead(pin_size_t pin)
         return LOW;
     }
     return (in_interrupt ? levels[pin] : halzebo::board::level(pin)) ? HIGH : LOW;
+}
+
+static int analog_bits = 10;
+
+void analogReadResolution(int bits) { analog_bits = constrain(bits, 1, 31); }
+
+int analogRead(pin_size_t pin)
+{
+    if (!running) {
+        return 0;
+    }
+    spend(kAnalogReadUs);
+    if (!connected(pin)) {
+        return 0;
+    }
+    // Aralık 2^bit eşit parçaya bölünür; tam gerilim son parçada kalır
+    const double steps = static_cast<double>(1u << analog_bits);
+    return static_cast<int>(std::min(halzebo::board::voltage(pin) * steps, steps - 1.0));
 }
 
 void analogWrite(pin_size_t pin, int value)
