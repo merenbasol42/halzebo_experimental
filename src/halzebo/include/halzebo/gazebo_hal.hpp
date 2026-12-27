@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <stdexcept>
+
 #include <gz/sim/EntityComponentManager.hh>
 #include <gz/sim/Model.hh>
 
@@ -78,5 +80,10 @@ struct GazeboBoard {
                 [](void* ecm, std::uint64_t model) {                                    \
                     board.update(*static_cast<gz::sim::EntityComponentManager*>(ecm),   \
                                  gz::sim::Model(model));                                \
-                }};                                                                     \
+                },                                                                      \
+                [](const char*, const void*, std::uint64_t, void*) {                    \
+                    throw std::runtime_error("<component> yalnızca Arduino koduyla "    \
+                                             "kullanılabilir");                         \
+                },                                                                      \
+                [] {}, [](void*) {}};                                                   \
     }

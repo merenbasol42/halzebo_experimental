@@ -1,0 +1,16 @@
+/// test_components.cc'nin komponentleriyle paylaştığı kayıt
+
+#pragma once
+
+#include <vector>
+
+#include "halzebo/board.hpp"
+
+struct Record {
+    std::vector<halzebo::board::Change> steps;  ///< STEP pininin gördükleri
+    std::vector<halzebo::board::Change> pwm;
+    int second_reader = 0;       ///< Aynı STEP pinine takılı ikinci komponentin gördükleri
+    double duty = 0.0;           ///< Son update() anında PWM pini
+    std::uint64_t time_us = 0;   ///< Son update() anında kartın saati
+    int ticks_to_send = 0;       ///< Enkoder sonraki update()'te bu kadar tik döner
+};

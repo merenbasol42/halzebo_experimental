@@ -17,6 +17,9 @@
 
 #include <gtest/gtest.h>
 #include <gz/sim/EntityComponentManager.hh>
+#include <sdf/Plugin.hh>
+#include <sdf/Root.hh>
+#include <sdf/World.hh>
 
 #include "halzebo/host.h"
 
@@ -45,7 +48,19 @@ public:
         ASSERT_TRUE(bind);
         const halzebo_host_t host = table();
         app_ = bind(&host);
+        sdf::Root root;
+        const auto errors = root.LoadSdfString(
+            "<sdf version='1.10'><world name='w'><plugin filename='f' name='n'>" + components +
+            "</plugin></world></sdf>");
+        ASSERT_TRUE(errors.empty()) << errors.front().Message();
+        const sdf::ElementConstPtr plugin = root.WorldByIndex(0)->Plugins().at(0).Element();
+        for (auto part = plugin->FindElement("component"); part;
+             part = part->GetNextElement("component")) {
+            app_.add_component(part->Get<std::string>("type").c_str(), part.get(), 0, &ecm_);
+        }
+        app_.check_wiring();
         app_.update(&ecm_, 0);
+        app_.update_components(&ecm_);
         app_.init();
         app_.step();
     }
@@ -55,6 +70,7 @@ public:
         for (int i = 0; i < milliseconds; ++i) {
             time_us += kPeriodUs;
             each();
+            app_.update_components(&ecm_);
             app_.update(&ecm_, 0);
             app_.step();
         }
@@ -69,6 +85,18 @@ public:
         return written;
     }
 
+    /// Sketch'in .so'sunda dışa açılmış bir nesne
+    template <typename T>
+    T& exported(const char* name)
+    {
+        void* symbol = dlsym(library_, name);
+        if (!symbol) {
+            throw std::runtime_error(std::string(name) + " dışa açılmamış");
+        }
+        return *static_cast<T*>(symbol);
+    }
+
+    std::string components;  ///< Model dosyasındaki <component> elemanları
     std::map<int, int> uses{{9, HALZEBO_PIN_PWM}, {8, HALZEBO_PIN_OUTPUT},
                             {13, HALZEBO_PIN_OUTPUT}, {7, HALZEBO_PIN_INPUT}};
     std::vector<std::pair<int, int>> encoder_pins{{2, 3}};
@@ -133,5 +161,5 @@ private:
 
     void* library_ = nullptr;
     halzebo_app_t app_{};
-    gz::sim::EntityComponentManager ecm_;  ///< Boş: aygıtlar ölçümlerini kendileri uydurur
+    gz::sim::EntityComponentManager ecm_;  ///< Boş: komponentler ölçümlerini kendileri uydurur
 };

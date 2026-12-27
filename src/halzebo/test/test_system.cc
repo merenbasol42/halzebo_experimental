@@ -265,6 +265,47 @@ TEST(System, TopicDrivesAnInputPin)
     EXPECT_NEAR(bench.speeds.back(), 0.0, 0.1);
 }
 
+/// world() ile kurulan dünyada eklentinin içine eleman ekler
+std::string with_components(std::string sdf, const std::string& components)
+{
+    return sdf.insert(sdf.find("</config>") + 9, components);
+}
+
+TEST(System, ComponentsRunEveryPhysicsStepBeforeTheApp)
+{
+    testing::internal::CaptureStderr();
+    run(with_components(world("axle", 10000, 0, TEST_COMPONENT_APP),
+                        "<component type=\"X\"/><component type=\"Y\"/>"), 100);
+    // Komponentler yazıldıkları sırayla eklenir, kablolama denetlenir, sonra 10 adımda bir step; ilk adımda komponentler init'ten de önce
+    EXPECT_NE(testing::internal::GetCapturedStderr().find(
+                  "XYC uis" + std::string(10, 'u') + "s" + std::string(10, 'u') + "s"),
+              std::string::npos);
+}
+
+TEST(System, ComponentsNeedATypeAndAnArduinoApp)
+{
+    testing::internal::CaptureStderr();
+    run(with_components(world("axle", 10000, 0, TEST_COMPONENT_APP), "<component/>"), 10);
+    const std::string untyped = testing::internal::GetCapturedStderr();
+    EXPECT_NE(untyped.find("'type' eksik"), std::string::npos) << untyped;
+
+    testing::internal::CaptureStderr();
+    run(with_components(world("axle", 10000), "<component type=\"X\"/>"), 10);
+    const std::string hal = testing::internal::GetCapturedStderr();
+    EXPECT_NE(hal.find("yalnızca Arduino"), std::string::npos) << hal;
+}
+
+TEST(System, AFailingComponentStopsTheAppAndGazeboGoesOn)
+{
+    testing::internal::CaptureStderr();
+    // Komponent 200. adımda, türü kendi .so'sunda tanımlı bir istisna atar
+    EXPECT_EQ(run(world("axle", 10000, 0, TEST_COMPONENT_APP), 300).size(), 300u);
+    const std::string output = testing::internal::GetCapturedStderr();
+    EXPECT_NE(output.find("komponent bozuldu"), std::string::npos) << output;
+    EXPECT_NE(output.find("MCU uygulaması çalışmıyor"), std::string::npos) << output;
+    EXPECT_EQ(output.find("komponent bozuldu"), output.rfind("komponent bozuldu")) << output;
+}
+
 TEST(System, MissingSensorLinkIsReported)
 {
     testing::internal::CaptureStderr();

@@ -1,0 +1,10 @@
+# Simülasyondaki kablolama. Motor sürücüsü burada değil, arm.sdf'te takılır.
+
+app: libhalzebo_example_l298n.so
+period_us: 1000
+
+encoders:
+  - {joint: arm_joint, ticks_per_rev: 4000, a: 2, b: 3}
+
+outputs:
+  - {pin: 13, visual: led}

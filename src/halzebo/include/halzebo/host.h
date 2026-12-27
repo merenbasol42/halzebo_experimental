@@ -44,11 +44,18 @@ typedef struct {
     /// Kullanıcının simüle sensörlerini tazeler. `ecm`: gz::sim::EntityComponentManager*,
     /// `model`: robotun gz::sim::Entity numarası.
     void (*update)(void* ecm, uint64_t model);
+    /// Açılışta, model dosyasındaki her <component> için: `type` türünden bir komponent kurar.
+    /// `sdf`: o eleman, const sdf::Element*.
+    void (*add_component)(const char* type, const void* sdf, uint64_t model, void* ecm);
+    /// Komponentlerden sonra ve ilk update()'ten önce bir kez: kablolamayı denetler.
+    void (*check_wiring)(void);
+    /// Her fizik adımında bir kez, varsa o adımdaki init() ve step()'ten önce: komponentleri işletir.
+    void (*update_components)(void* ecm);
 } halzebo_app_t;
 
 /// Yukarıdaki yapılardan biri değişirse addaki sayı artırılır: eski bir uygulama çökmek
 /// yerine anlaşılır bir hatayla reddedilir.
-#define HALZEBO_BIND halzebo_bind_v3
+#define HALZEBO_BIND halzebo_bind_v4
 #define HALZEBO_STRING_(name) #name
 #define HALZEBO_STRING(name) HALZEBO_STRING_(name)
 #define HALZEBO_BIND_SYMBOL HALZEBO_STRING(HALZEBO_BIND)

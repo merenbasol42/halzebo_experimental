@@ -7,8 +7,8 @@ katmanı) ve Gazebo kelimelerinin birleşiminden gelir; HAL olarak Arduino'yu ku
 
 > **Durum:** Erken deneme. Bu repo Halzebo'nun geliştirildiği çalışma alanıdır, kendi reposu değildir.
 >
-> - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder ve anahtar okuyor, LED yakıyor, seri porttan haberleşiyor. I2C'ye takılan çipleri kendiniz simüle edebiliyorsunuz. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
-> - **Henüz yok:** gerçek motorlarla deneme, `analogRead`, `Servo`, SPI aygıtları, PWM ve yön pinli olandan başka motor sürücüsü, aynı kodu birden çok robotta çalıştırma.
+> - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder ve anahtar okuyor, LED yakıyor, seri porttan haberleşiyor. Kendi komponentinizi (motor sürücüsü, sensör, I2C çipi) yazabiliyorsunuz. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
+> - **Henüz yok:** gerçek motorlarla deneme, `analogRead`, `Servo`, SPI aygıtları, aynı kodu birden çok robotta çalıştırma.
 
 ## 5 dakikada başla
 
@@ -121,6 +121,7 @@ Pin numaraları `halzebo.yaml`'da neye bağlandıysa onu sürer ya da okur:
 | `analogWrite(9, ...)`, `digitalWrite(9, ...)` | motorun `pwm: 9`'u |
 | `digitalWrite(8, ...)` | motorun `dir: 8`'i ya da `outputs` |
 | `digitalRead(4)`, `attachInterrupt(...)` | `inputs` ya da enkoderin `a` ve `b`'si |
+| Öbür pinler | YAML'da değildir; komponenti siz yazarsınız: [Kendi komponentiniz](#kendi-komponentiniz) |
 | `Serial` | model dosyasındaki `<serial>` yolunda sanal port |
 | `Wire` | YAML'da değildir; aygıtı siz yazarsınız: [Kendi I2C aygıtınız](#kendi-i2c-aygıtınız) |
 
@@ -140,7 +141,7 @@ gerekenler:
 
 - **İçinde hiçbir Arduino işlevi çağrılmayan bekleme Gazebo'yu dondurur:** `while (!bayrak);` yerine
   `while (!bayrak) yield();` yazın.
-- **Kesmeler `period_us` aralıklarında, topluca gelir.** O aralıktan kısa darbeler görülmez. Enkoderi kesmeyle
+- **Kesmeler `period_us` aralıklarında, topluca gelir.** `inputs`'taki pinlerde o aralıktan kısa darbeler görülmez. Enkoderi kesmeyle
   okuyun; `loop()` içinde pinlerine bakmak tik kaçırır.
 - **`int` 32 bittir,** Uno'da 16. Uno'daki taşma hatası simülasyonda görülmez.
 - **Karta özel kod derlenmez:** `PORTB` gibi yazmaçlar, ESP32'nin `ledc` işlevleri, FreeRTOS. Böyle satırları
@@ -149,6 +150,58 @@ gerekenler:
 
 Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için `gz sim -s -r` ile penceresiz açın,
 `sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break loop` ve `continue` yazın.
+
+## Kendi komponentiniz
+
+L298N gibi YAML'da olmayan bir sürücüyü ya da sensörü, Halzebo'yu değiştirmeden projenizde yazarsınız. Komponent
+kartın pinine bakar, Gazebo'daki ekleme ne yapacağına karar verir:
+
+```cpp
+// gazebo/l298n.cpp
+#include "halzebo/component.hpp"
+
+class L298n : public halzebo::Component {
+    void configure(const sdf::Element& sdf, const gz::sim::Model& model,
+                   gz::sim::EntityComponentManager& ecm) override   // açılışta
+    {
+        ena_.connect(halzebo::required<int>(sdf, "ena"));           // ayarlar model dosyasından
+        // ...
+    }
+    void update(gz::sim::EntityComponentManager& ecm) override      // her fizik adımında
+    {
+        const double voltage = in1_.duty() - in2_.duty();           // pinlerdeki PWM oranı
+        // ...
+        joint_.SetForce(ecm, {ena_.duty() * torque});               // Gazebo'nun kendi arayüzü
+    }
+};
+HALZEBO_COMPONENT(L298n)
+```
+
+Kablolaması model dosyasında, Halzebo'nun `<plugin>`'inin içindedir. Değişince yeniden derlemek gerekmez:
+
+```xml
+<component type="L298n">
+  <ena>7</ena> <in1>5</in1> <in2>6</in2>
+  <joint>arm_joint</joint>
+  <stall_torque>2.0</stall_torque>
+  <no_load_speed>6.0</no_load_speed>
+</component>
+```
+
+```cmake
+halzebo_add_sketch(${PROJECT_NAME} arm DEVICES gazebo/l298n.cpp)
+```
+
+Çalışan örnek [`halzebo_example_l298n`](src/halzebo_example_l298n)'dir, kopyalayıp değiştirin:
+
+```bash
+colcon build --symlink-install --packages-up-to halzebo_example_l298n && source install/setup.bash
+gz sim -r src/halzebo_example_l298n/gazebo/arm.sdf   # yazdıkları: cat /tmp/halzebo-l298n
+```
+
+Pin değişince haber almak (step motor) ve pine yazmak (enkoder, anahtar) için:
+[nasil-calisir.md, 5. bölüm](docs/nasil-calisir.md#5-komponent-eklemek). L298N örneği gerçek sürücü ve motorla henüz
+denenmedi.
 
 ## Kendi I2C aygıtınız
 

@@ -23,7 +23,7 @@ Kurulum için [README](../README.md), kararların nedenleri için [tasarim.md](t
 | **Kod** | Sizin yazdığınız program | `arm.ino` | Aynı `arm.ino` |
 | **Kart** | Kodu çalıştıran, pinleri olan devre | ESP32, Uno (AVR) | Halzebo'nun **sanal kartı** |
 | **Komponent** | Karta takılan her şey | Motor ve sürücüsü, enkoder, buton, LED, MPU6050 | **Komponent modeli** ve Gazebo'daki parçası |
-| **Kablolama** | Hangi komponent hangi pinde | Jumper kablolar | `halzebo.yaml` |
+| **Kablolama** | Hangi komponent hangi pinde | Jumper kablolar | `halzebo.yaml`; kendi yazdığınız komponentte model dosyası (`.sdf`) |
 
 Bütün fikir şu iki satırdadır:
 
@@ -304,19 +304,22 @@ encoders"]
 inputs"]
     Q -->|"Tek çıkış pini"| O["halzebo.yaml
 outputs"]
-    Q -->|"I2C"| D["Küçük bir
-C++ sınıfı"]
-    Q -->|"Başka türlü"| N["Henüz yok"]
+    Q -->|"Başka biçimde pinlerle
+L298N, step motor..."| P["Sizin C++ sınıfınız
+halzebo::Component"]
+    Q -->|"I2C"| D["Sizin C++ sınıfınız
+halzebo::I2cRegisters"]
+    Q -->|"Analog, SPI, CAN"| N["Henüz yok"]
 
     classDef yaml fill:#fff3bf,stroke:#e67700,color:#212529
     classDef cpp fill:#d0ebff,stroke:#1971c2,color:#212529
     classDef yok fill:#ffe3e3,stroke:#c92a2a,color:#212529
     class M,E,I,O yaml
-    class D cpp
+    class D,P cpp
     class N yok
 ```
 
-**Pinle bağlananlar hazırdır.** Modellerini Halzebo içerir, siz yalnızca YAML'a yazarsınız:
+**Sık kullanılanlar hazırdır.** Modellerini Halzebo içerir, siz yalnızca YAML'a yazarsınız:
 
 | YAML'da | Komponent | Gazebo'da ne yapar? |
 |---|---|---|
@@ -334,10 +337,148 @@ outputs:
   - {pin: 13, visual: led}                    # pin 13 yüksekken "led" görseli parlar
 ```
 
-**I2C ile bağlananları siz yazarsınız**, çünkü her çipin dili farklıdır. Sonraki bölüm bunu anlatır.
+**Öbürlerini siz yazarsınız.** Pinle bağlananlar hemen aşağıda, I2C çipleri sonraki bölümdedir. Bir pin ya YAML'da ya
+bir komponentte olabilir, ikisinde birden olamaz.
 
-**Henüz eklenemeyenler:** analog sensör (`analogRead`), servo, step motor, L298N gibi iki yön pinli sürücü, SPI, CAN ya
-da ikinci bir seri port kullananlar. Bunlar için önce Halzebo'ya destek eklemek gerekir.
+**Henüz eklenemeyenler:** analog sensör (`analogRead`), `Servo`, SPI, CAN ya da ikinci bir seri port kullananlar. Bunlar
+kartın özellikleridir, önce sanal karta eklenmeleri gerekir.
+
+### Kendi pin komponentiniz: L298N
+
+L298N, YAML'daki hazır motordan farklıdır: bir PWM ve bir yön pini yerine üç pini vardır. Onu Halzebo'ya dokunmadan,
+projenizde bir C++ sınıfı olarak yazarsınız. Sınıf iki yana bakar:
+
+```mermaid
+flowchart LR
+    B["SANAL KART
+halzebo::board
+pin 5'te 0,675 PWM var"]
+    L["KOMPONENT
+sizin L298n sınıfınız
+tork hesaplar"]
+    G["GAZEBO
+gz::sim
+arm_joint'i döndürür"]
+    B -->|"in1_.duty()"| L -->|"joint_.SetForce(...)"| G
+    G -->|"joint_.Velocity(...)"| L
+
+    classDef kod fill:#fff3bf,stroke:#e67700,color:#212529
+    classDef sim fill:#d0ebff,stroke:#1971c2,color:#212529
+    classDef gz fill:#e9ecef,stroke:#495057,color:#212529
+    class L kod
+    class B sim
+    class G gz
+```
+
+İş üç yere yazılır. **Sınıf**, bir Gazebo eklentisi gibi ayarlarını model dosyasından kendisi okur. Çalışan dosyanın
+([`l298n.cpp`](../src/halzebo_example_l298n/gazebo/l298n.cpp)) kısaltılmış hâli:
+
+```cpp
+class L298n : public halzebo::Component {
+public:
+    // Açılışta bir kez: alanları oku, pinleri tak, eklemi bul
+    void configure(const sdf::Element& sdf, const gz::sim::Model& model,
+                   gz::sim::EntityComponentManager& ecm) override
+    {
+        ena_.connect(halzebo::required<int>(sdf, "ena"));
+        in1_.connect(halzebo::required<int>(sdf, "in1"));
+        in2_.connect(halzebo::required<int>(sdf, "in2"));
+        stall_torque_ = halzebo::required<double>(sdf, "stall_torque");
+        no_load_speed_ = halzebo::required<double>(sdf, "no_load_speed");
+
+        const auto name = halzebo::required<std::string>(sdf, "joint");
+        joint_ = gz::sim::Joint(model.JointByName(ecm, name));
+        if (!joint_.Valid(ecm)) {
+            throw std::runtime_error("modelde '" + name + "' eklemi yok");
+        }
+        joint_.EnableVelocityCheck(ecm);
+    }
+
+    // Her fizik adımında: pinlere bak, torku ver
+    void update(gz::sim::EntityComponentManager& ecm) override
+    {
+        const auto velocity = joint_.Velocity(ecm);
+        const double speed = velocity && !velocity->empty() ? (*velocity)[0] : 0.0;
+        const double voltage = in1_.duty() - in2_.duty();
+        const double torque = stall_torque_ * (voltage - speed / no_load_speed_);
+        joint_.SetForce(ecm, {ena_.duty() * torque});
+    }
+
+private:
+    halzebo::board::Pin ena_, in1_, in2_;
+    // ...
+};
+HALZEBO_COMPONENT(L298n)   // model dosyasında type="L298n" yazılabilsin
+```
+
+**Kablolama**, model dosyasında Halzebo'nun `<plugin>`'inin içindedir
+([`arm.sdf`](../src/halzebo_example_l298n/gazebo/arm.sdf)):
+
+```xml
+<plugin filename="halzebo-system" name="halzebo::System">
+  <config>halzebo.yaml</config>
+  <component type="L298n">
+    <ena>7</ena>
+    <in1>5</in1>
+    <in2>6</in2>
+    <joint>arm_joint</joint>
+    <stall_torque>2.0</stall_torque>     <!-- Nm, dururken -->
+    <no_load_speed>6.0</no_load_speed>   <!-- rad/s, yüksüz -->
+  </component>
+</plugin>
+```
+
+Halzebo her `<component>` için `type`'taki sınıftan bir nesne kurar ve elemanı `configure()`'a olduğu gibi verir. İkinci
+motor, ikinci bir `<component>` demektir. Pin ya da motor değeri değişince yeniden derlemezsiniz, Gazebo'yu yeniden
+açarsınız.
+
+**Derleme**, `CMakeLists.txt`'te `DEVICES` iledir. Dosya yalnızca simülasyonda derlenir:
+
+```cmake
+halzebo_add_sketch(${PROJECT_NAME} arm DEVICES gazebo/l298n.cpp)
+```
+
+Kod `analogWrite(5, 172)` dediğinde, kol dururken:
+
+| Adım | Ne olur? |
+|---|---|
+| Sanal kart | Pin 5'in oranı 172 / 255 = 0,675 olur |
+| `update()` pinleri okur | ENA 1, IN1 0,675, IN2 0 |
+| `update()` torku hesaplar | 1 × 2,0 × (0,675 − 0 − 0 / 6) = 1,35 Nm |
+| Gazebo | `arm_joint`'e 1,35 Nm uygular, kol hızlanır |
+
+Formül L298'in veri sayfasındaki davranışı verir: ENA düşükken tork 0'dır, motor **serbest** kalır; ENA yüksek, IN1 ile
+IN2 aynıyken motor **frenler**. Bu yüzden örnek kod PWM'i ENA'ya değil IN uçlarına verir.
+
+```bash
+gz sim -r src/halzebo_example_l298n/gazebo/arm.sdf
+```
+
+Aynı kod Uno ve ESP32-S3 için derlendi, ama gerçek L298N ve motorla hiç denenmedi.
+
+### Ayarları okumak
+
+- **Zorunlu alan için `halzebo::required<int>(sdf, "ena")`.** Alan yoksa ya da okunamıyorsa hata verir. Gazebo'nun kendi
+  `sdf.Get<int>("ena")` işlevi ise sessizce 0 döndürür ve sürücünüz pin 0'a takılırdı.
+- **İsteğe bağlı alan için `sdf.Get<double>("max_torque", 1.5).first`.** Alan yazılmamışsa 1,5 olur. Hangi alanların
+  olduğunu yalnızca sınıfınız bildiği için, isteğe bağlı bir alanın adını yanlış yazarsanız Halzebo uyaramaz.
+
+### Pinle neler yapılabilir?
+
+| Komponentte | Ne işe yarar? | Örnek |
+|---|---|---|
+| `pin.duty()` | Pindeki PWM oranı, 0 ile 1 arası | Motor sürücüsü |
+| `pin.level()` | Pin yüksek mi? | LED, röle |
+| `pin.on_change(...)` | Pin her değiştiğinde haber verir | Step motorun STEP darbeleri |
+| `pin.write(true)` | Pini komponent sürer, kod `digitalRead` ya da kesmeyle görür | Enkoder, anahtar |
+
+- **`on_change` kısa darbeleri de yakalar.** Kod 1 ms içinde 50 darbe yollarsa 50'sinin de yükselişi ve düşüşü,
+  mikrosaniye zamanıyla gelir. Yalnızca `level()`'e bakan komponent bunları kaçırır. Bu işlevin içinde Gazebo'ya
+  erişemezsiniz; darbeleri sayın, sayıyı `update()` içinde kullanın.
+- **`write` eden komponent ilk seviyeyi `configure()` içinde yazar.** Unutursanız Halzebo bunu söyler.
+- **Arka arkaya yazılan kenarların her biri kesme olur.** Kesme işlevi pinleri o kenarın anındaki hâliyle okur.
+- **`update()` koddan hemen önce çalışır.** Kod sensörün o adımdaki değerini görür; motor ise yeni PWM'i bir fizik adımı
+  (1 ms) sonra uygular.
 
 ## 6. I2C komponenti nasıl yazılır?
 
@@ -488,8 +629,8 @@ Bunu kol örneğinde çalıştırdığımda kol 1 radyanlık hedefte 0,996'ya gi
 
 Bugün iki pürüz var:
 
-- **Motor yazıyorsanız `period_us` fizik adımıyla aynı olmalı** (örneklerde 1000). Gazebo torku her adımda yeniden ister,
-  `update()` ise `period_us`'de bir çalışır. 10000 yapınca kol hedefi 0,39 radyan aştı ve Halzebo uyarmadı.
+- **I2C motor yazıyorsanız `period_us` fizik adımıyla aynı olmalı** (örneklerde 1000). Gazebo torku her adımda yeniden
+  ister, I2C sınıfının `update()`'i ise `period_us`'de bir çalışır. Pin komponentlerinde bu sorun yoktur. 10000 yapınca kol hedefi 0,39 radyan aştı ve Halzebo uyarmadı.
 - **Motor formülünü kendiniz yazarsınız.** Halzebo'nun hazır modeli bu sınıflara henüz açık değil.
 
 ## 7. Baştan sona bir örnek: sınır anahtarı
@@ -622,8 +763,8 @@ Uno'ya yüklenir"]
     class AVR,MCU kart
 ```
 
-Gerçek karta yalnızca `arm.ino` ve kullandığı kitaplıklar gider. `halzebo.yaml`, `arm.sdf` ve yazdığınız I2C
-komponentleri gitmez, çünkü orada gerçek kablolar ve gerçek komponentler vardır.
+Gerçek karta yalnızca `arm.ino` ve kullandığı kitaplıklar gider. `halzebo.yaml`, `arm.sdf` ve yazdığınız
+komponentler gitmez, çünkü orada gerçek kablolar ve gerçek komponentler vardır.
 
 Aynı olan **kaynak dosyadır**, derlenmiş dosya değildir. Simülasyonda kod bilgisayarınızın işlemcisinde çalışır, ESP32'nin
 ya da AVR'nin işlemcisi taklit edilmez. [11. bölümdeki](#11-simülasyonun-göstermediği) sınırların çoğu buradan gelir.
@@ -704,12 +845,17 @@ Kural şudur: **hiçbir şey çalışıyormuş gibi görünmez.** Aşağıdakile
 
 | Yaptığınız | Gördüğünüz |
 |---|---|
-| LED'i YAML'da 13 yerine 12'ye bağlamak | `Uygulama 13 numaralı çıkış pini ile çalışmak istedi, yapılandırmada öyle bir çıkış pini yok; 'outputs' listesine ekleyin.` |
+| LED'i YAML'da 13 yerine 12'ye bağlamak | `Uygulama 13 numaralı çıkış pini ile çalışmak istedi, yapılandırmada öyle bir çıkış pini yok; 'outputs' listesine ekleyin ya da pini bir komponente takın.` |
 | `stall_torque`'u yanlış yazmak | `halzebo.yaml: satır 9: bilinmeyen alan 'stal_torque'` |
 | Modelde olmayan bir eklem yazmak | `'arm' modelinde 'kol' eklemi yok. Modeldeki eklemler: fix, arm_joint` |
+| Bir pini hem YAML'da hem komponentte kullanmak | `pin 13 hem halzebo.yaml'da hem bir <component>'te kullanılıyor; birinden silin` |
+| İki komponentin aynı pine yazması | `Encoder: pin 2: iki komponent birden yazıyor` |
+| `<component>`'te bir alanı unutmak ya da yanlış yazmak | `L298n: <ena> eksik` |
+| `<ena>7x</ena>` yazmak | `L298n: <ena> okunamadı: '7x'` |
+| `type`'ı yanlış yazmak | `'L298' adında bir komponent türü yok. Tanımlı olanlar: L298n` |
 | Henüz karşılığı olmayan `analogRead` | Derlenmez: `arm.ino:39: undefined reference to 'analogRead'` |
 
-Pin uyarısında kod çalışmayı sürdürür. YAML hatalarında Gazebo açık kalır ama robot sürülmez; terminalde
+Pin uyarısında kod çalışmayı sürdürür. YAML ve komponent hatalarında Gazebo açık kalır ama robot sürülmez; terminalde
 `MCU uygulaması çalışmıyor` yazar.
 
 ## 11. Simülasyonun göstermediği
@@ -746,10 +892,11 @@ Bugünkü durum:
 | | |
 |---|---|
 | ✅ Çalışıyor | Motor, enkoder, buton, LED, `Serial`, I2C hattı; hepsi Gazebo'da, otomatik testleriyle |
+| ✅ Çalışıyor | Pinle bağlanan kendi komponentiniz ([5. bölüm](#5-komponent-eklemek)); örneği L298N, Gazebo'da otomatik testli |
 | 🟡 Yarım | I2C motor yazılabiliyor, ama [6. bölümdeki](#6-i2c-komponenti-nasıl-yazılır) iki pürüzle ve otomatik testi yok |
 | 🟡 Yarım | Örnekler Uno ve ESP32-S3 için derlendi, ama gerçek motor ya da sensörle hiç denenmedi |
 | 🟡 Taşınacak | Büyük örnek [`tamr`](../src/tamr) hâlâ `hal.hpp` kullanıyor; taşınınca `hal.hpp` silinecek |
-| ❌ Yok | `analogRead`, servo, step motor, SPI ve CAN, PWM ve yön pinli olandan başka pinli sürücü |
+| ❌ Yok | `analogRead`, `Servo`, SPI ve CAN; step motor yazılabilir ama hazır örneği yok |
 
 [rapor.md](rapor.md) Arduino'ya geçmeden önce yazıldı. Ölçümleri `hal.hpp`'li sürümündür; "var olan kod olduğu gibi
 çalışmaz" gibi eleştirilerinin bir bölümü bugünkü yolla karşılandı.

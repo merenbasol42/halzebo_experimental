@@ -1,0 +1,50 @@
+/// @file component_port.hpp
+/// @brief Arduino işlevleri (core.cpp) ile komponentler arasındaki bağlantı. Komponent yazanlar
+///        component.hpp'yi kullanır; bu dosya, komponenti olmayan sketch'ler Gazebo'ya bağlanmasın
+///        diye ayrıdır.
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+
+namespace halzebo {
+
+class ComponentPort {
+public:
+    ComponentPort() = default;
+    virtual ~ComponentPort() = default;
+    ComponentPort(const ComponentPort&) = delete;
+    ComponentPort& operator=(const ComponentPort&) = delete;
+
+    /// `sdf`: model dosyasındaki <component>, sdf::Element
+    virtual void configure_from(const void* sdf, std::uint64_t model, void* ecm) = 0;
+    virtual void update_from(void* ecm) = 0;
+};
+
+/// Model dosyasında `type` olarak yazılabilecek bir ad ekler. Genel nesneler kurulurken çağrılır.
+void register_component(const char* type, std::unique_ptr<ComponentPort> (*create)());
+
+/// Bu türden bir komponent kurar ve ayarlar. Tür yoksa ya da ayarlanamıyorsa nedenini söyleyen
+/// std::runtime_error atar.
+void add_component(const char* type, const void* sdf, std::uint64_t model, void* ecm);
+
+/// Bütün komponentler eklenince çağrılır; bundan sonra pin takılamaz
+void finish_components();
+void update_components(void* ecm);
+
+namespace board {
+
+bool connected(std::uint8_t pin);  ///< Pini kullanan bir komponent var
+bool driven(std::uint8_t pin);     ///< Pine yazan bir komponent var
+bool level(std::uint8_t pin);      ///< Pinin şu anki seviyesi
+
+/// Pinin yeni oranı; değiştiyse komponentlere haber verir
+void set(std::uint8_t pin, double duty);
+
+/// Komponentlerin son çağrıdan beri yazdığı kenarları sırasıyla verir. O sırada yazılanlar sonraki
+/// çağrıya kalır.
+void deliver(void (*edge)(std::uint8_t pin, bool level));
+
+}  // namespace board
+}  // namespace halzebo

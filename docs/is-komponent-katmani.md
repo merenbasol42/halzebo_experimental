@@ -1,7 +1,16 @@
 # İş: komponentleri kullanıcının yazabileceği hâle getirmek
 
 Bu yazı, işi devralan agent içindir. 27 Aralık 2026'da kullanıcıyla yapılan tasarım konuşmasının sonucudur; o konuşmayı
-görmeden başlayabilmen için yazıldı. Henüz hiç kod yazılmadı.
+görmeden başlayabilmen için yazıldı.
+
+> **Durum:** [İlk adım](#ilk-adım-şimdi-yapılacak-iş) bitti: `board.hpp`, `component.hpp` ve
+> [`halzebo_example_l298n`](../src/halzebo_example_l298n). Kararları [`tasarim.md`](tasarim.md)'de, anlatımı
+> [`nasil-calisir.md`](nasil-calisir.md)'nin 5. bölümündedir. [Sonraki adımlar](#sonraki-adımlar) kullanıcının onayını
+> bekliyor. Aşağısı işin yapılmadan önceki tarifidir.
+>
+> **Sonradan değişen karar:** kablolama artık C++ dosyasında değil, model dosyasındaki `<component type="...">`
+> elemanındadır; komponent alanlarını `configure()` içinde kendisi okur. Aşağıda C++ kablolama yazan yerler (3. sonraki
+> adım dahil) böyle okunmalı.
 
 ## Ne isteniyor?
 

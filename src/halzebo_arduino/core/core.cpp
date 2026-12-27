@@ -16,6 +16,8 @@
 #include <string>
 
 #include "Arduino.h"
+#include "halzebo/board.hpp"
+#include "halzebo/component_port.hpp"
 #include "halzebo/host.h"
 #include "halzebo/i2c_bus.hpp"
 
@@ -39,6 +41,7 @@ alignas(16) char stack[kStackSize];
 std::uint64_t step_us = 0;     // İçinde bulunulan adımın başladığı an
 std::uint32_t host_us = 0;     // Eklentinin saati; 71 dakikada bir başa sarar
 std::uint32_t spent_us = 0;    // Sketch'in o adımda harcadığı
+bool in_sketch = false;        // Şu an sketch'in yığınında mıyız
 bool in_interrupt = false;
 bool interrupts_on = true;
 
@@ -56,7 +59,9 @@ struct Encoder {
 };
 
 Interrupt handlers[256];
-bool levels[256];  // Enkoder uçlarının, kesmeli girişlerin ve digitalWrite yapılan PWM'lerin
+// Enkoder uçlarının, kesmeli girişlerin, digitalWrite yapılan PWM'lerin ve komponentlere takılı
+// pinlerin. Kesme işlevi pinleri buradan, kendi kenarının anındaki hâliyle okur
+bool levels[256];
 bool is_encoder_pin[256];
 Encoder encoders[128];  // Her biri iki pin ister
 std::uint8_t encoder_count = 0;
@@ -98,6 +103,7 @@ void deliver_interrupts()
             change(pin, !levels[pin]);
         }
     }
+    halzebo::board::deliver(change);
     for (int pin = 0; pin < 256; ++pin) {
         const auto number = static_cast<std::uint8_t>(pin);
         if ((handlers[pin].function || handlers[pin].function_with_param) &&
@@ -142,19 +148,28 @@ void run_sketch()
     }
 }
 
+void resume_sketch()
+{
+    in_sketch = true;
+    swapcontext(&gazebo, &sketch);
+    in_sketch = false;
+}
+
 void init_board()
 {
     host_us = host.time_us(host.context);
     for (std::uint8_t id = 0; id < encoder_count; ++id) {
         encoders[id].ticks = host.encoder_ticks(host.context, id);
     }
+    // Açılıştaki seviyeler kenar sayılmaz
+    halzebo::board::deliver([](std::uint8_t pin, bool level) { levels[pin] = level; });
     running = true;
     getcontext(&sketch);
     sketch.uc_stack.ss_sp = stack;
     sketch.uc_stack.ss_size = sizeof(stack);
     sketch.uc_link = nullptr;
     makecontext(&sketch, run_sketch, 0);
-    swapcontext(&gazebo, &sketch);
+    resume_sketch();
 }
 
 /// Arduino'da pin numarası tektir: aynı numara iki işte olamaz, enkoder de pinsiz okunamaz.
@@ -179,6 +194,12 @@ void check_wiring()
                                      " hem motorun 'pwm'i hem başka bir iş için yazılmış; "
                                      "Arduino kodunda numaralar kartın pinleridir");
         }
+        if (halzebo::board::connected(static_cast<std::uint8_t>(pin)) &&
+            (uses || is_encoder_pin[pin])) {
+            throw std::runtime_error("pin " + std::to_string(pin) +
+                                     " hem halzebo.yaml'da hem bir <component>'te kullanılıyor; "
+                                     "birinden silin");
+        }
     }
 }
 
@@ -188,14 +209,20 @@ extern "C" __attribute__((visibility("default"))) halzebo_app_t HALZEBO_BIND(
     const halzebo_host_t* table)
 {
     host = *table;
-    return {init_board, [] { swapcontext(&gazebo, &sketch); },
-            [](void* ecm, std::uint64_t model) {
-                if (!running) {
-                    check_wiring();
-                    halzebo::check_i2c();
-                }
-                halzebo::update_i2c(ecm, model);
-            }};
+    return {init_board, resume_sketch, halzebo::update_i2c,
+            halzebo::add_component,
+            [] {
+                halzebo::finish_components();
+                check_wiring();
+                halzebo::check_i2c();
+            },
+            halzebo::update_components};
+}
+
+std::uint64_t halzebo::board::time_us()
+{
+    // Kod çalışmıyorken step_us son adımda kalmıştır, aradaki fizik adımları eklenir
+    return in_sketch ? now_us() : step_us + (host.time_us(host.context) - host_us);
 }
 
 // Zaman
@@ -221,14 +248,25 @@ void yield() { spend(kCallUs); }
 
 // Pinler
 
-void pinMode(pin_size_t, PinMode) {}  // Yönü halzebo.yaml belirler
+void pinMode(pin_size_t, PinMode) {}  // Yönü halzebo.yaml ve komponentler belirler
+
+/// Kodun, komponente takılı pine yazması
+static void drive_component(pin_size_t pin, double duty)
+{
+    levels[pin] = duty >= 0.5;
+    halzebo::board::set(pin, duty);
+}
 
 void digitalWrite(pin_size_t pin, PinStatus status)
 {
     if (!running || wired_as(pin, HALZEBO_PIN_INPUT) || is_encoder_pin[pin]) {
         return;  // Girişe yazmak AVR'de iç direnci açar; simülasyonda direnç yoktur
     }
-    if (wired_as(pin, HALZEBO_PIN_PWM)) {
+    if (halzebo::board::connected(pin)) {
+        if (!halzebo::board::driven(pin)) {
+            drive_component(pin, status != LOW ? 1.0 : 0.0);
+        }
+    } else if (wired_as(pin, HALZEBO_PIN_PWM)) {
         levels[pin] = status != LOW;
         host.pwm_write(host.context, pin, status != LOW ? 1.0f : 0.0f);
     } else {
@@ -242,6 +280,9 @@ PinStatus digitalRead(pin_size_t pin)
         return LOW;
     }
     spend(kCallUs);
+    if (halzebo::board::connected(pin)) {
+        return (in_interrupt ? levels[pin] : halzebo::board::level(pin)) ? HIGH : LOW;
+    }
     const bool level = is_encoder_pin[pin] || wired_as(pin, HALZEBO_PIN_PWM)
                            ? levels[pin]
                            : host.gpio_read(host.context, pin);
@@ -253,7 +294,16 @@ void analogWrite(pin_size_t pin, int value)
     if (!running) {
         return;
     }
-    if (wired_as(pin, HALZEBO_PIN_OUTPUT)) {
+    if (halzebo::board::driven(pin)) {
+        static bool reported[256];
+        if (!reported[pin]) {
+            reported[pin] = true;
+            std::fprintf(stderr, "[halzebo] pin %d: kod analogWrite çağırdı, ama bu pini bir "
+                         "komponent sürüyor.\n", pin);
+        }
+    } else if (halzebo::board::connected(pin)) {
+        drive_component(pin, constrain(value, 0, 255) / 255.0);
+    } else if (wired_as(pin, HALZEBO_PIN_OUTPUT)) {
         // PWM'i olmayan pinde AVR de böyle yapar
         host.gpio_write(host.context, pin, value >= 128);
     } else {

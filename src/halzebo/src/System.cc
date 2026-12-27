@@ -8,6 +8,7 @@
 ///     <plugin filename="halzebo-system" name="halzebo::System">
 ///       <config>halzebo.yaml</config>     (göreli yol, bu model dosyasının klasörüne göredir)
 ///       <serial>/tmp/robot-mcu</serial>   (isteğe bağlı: Edge'in açacağı seri port)
+///       <component type="L298n">...</component>   (projenin yazdığı komponent; istenen sayıda)
 ///     </plugin>
 
 #include <atomic>
@@ -155,14 +156,7 @@ public:
         gz::sim::EntityComponentManager& ecm,
         gz::sim::EventManager&) override
     {
-        try {
-            setup(gz::sim::Model(entity), *sdf, ecm);
-        } catch (const std::exception& error) {
-            app_.reset();
-            serial_.reset();
-            gzerr << "[halzebo] " << error.what() << "\n[halzebo] MCU uygulaması çalışmıyor."
-                  << std::endl;
-        }
+        guard([&] { setup(gz::sim::Model(entity), *sdf, ecm); });
     }
 
     void PreUpdate(
@@ -171,11 +165,22 @@ public:
         if (!app_ || info.paused || !ecm.HasEntity(model_)) {
             return;
         }
-        if (!boot_time_ && !boot(info, ecm)) {
+        const bool booting = !boot_time_;
+        if (booting && !guard([&] { check_period(info.dt); })) {
             return;
+        }
+        if (booting) {
+            boot_time_ = info.simTime;
         }
 
         now_ = info.simTime - *boot_time_;
+        if (!guard([&] { app_->update_components(&ecm); })) {
+            return;
+        }
+        if (booting) {
+            read_sensors(ecm);
+            app_->init();
+        }
         if (now_ >= next_step_) {
             read_sensors(ecm);
             app_->step();
@@ -256,6 +261,14 @@ private:
             serial_ = std::make_unique<SerialPort>(sdf.Get<std::string>("serial"));
         }
         app_ = std::make_unique<App>(config.app, host());
+        for (auto part = sdf.FindElement("component"); part;
+             part = part->GetNextElement("component")) {
+            if (!part->HasAttribute("type")) {
+                throw std::runtime_error("<component> elemanında 'type' eksik");
+            }
+            app_->add_component(part->Get<std::string>("type"), part.get(), model_, &ecm);
+        }
+        app_->check_wiring();
         // Sensörler eksik gövde gibi hataları burada bildirir, ölçülecekleri fizikten önce ister
         app_->update(&ecm, model_);
 
@@ -266,22 +279,34 @@ private:
               << " us aralıkla." << std::endl;
     }
 
-    /// İlk fizik adımında çağrılır: adım süresi ancak burada bellidir.
-    bool boot(const gz::sim::UpdateInfo& info, gz::sim::EntityComponentManager& ecm)
+    /// `work` istisna atarsa nedenini yazar, uygulamayı kapatır ve false döner.
+    template <typename Work>
+    bool guard(const Work& work)
+    {
+        std::string message;
+        try {
+            work();
+            return true;
+        } catch (const std::exception& error) {
+            message = error.what();
+        }
+        // İstisnanın türü uygulamanın .so'sunda tanımlı olabilir: .so, o yok edildikten sonra kapanır
+        app_.reset();
+        serial_.reset();
+        gzerr << "[halzebo] " << message << "\n[halzebo] MCU uygulaması çalışmıyor." << std::endl;
+        return false;
+    }
+
+    /// Adım süresi ancak ilk fizik adımında bellidir.
+    void check_period(steady_clock::duration dt) const
     {
         // Tam bölünmezse uygulama düzensiz aralıklarla çalışırdı
-        if (period_ % info.dt != steady_clock::duration::zero()) {
-            gzerr << "[halzebo] period_us (" << duration_cast<microseconds>(period_).count()
-                  << "), fizik adımının (" << duration_cast<microseconds>(info.dt).count()
-                  << " us) tam katı olmalı.\n[halzebo] MCU uygulaması çalışmıyor." << std::endl;
-            app_.reset();
-            serial_.reset();
-            return false;
+        if (period_ % dt != steady_clock::duration::zero()) {
+            throw std::runtime_error(
+                "period_us (" + std::to_string(duration_cast<microseconds>(period_).count()) +
+                "), fizik adımının (" + std::to_string(duration_cast<microseconds>(dt).count()) +
+                " us) tam katı olmalı.");
         }
-        boot_time_ = info.simTime;
-        read_sensors(ecm);
-        app_->init();
-        return true;
     }
 
     void read_sensors(gz::sim::EntityComponentManager& ecm)
@@ -408,7 +433,8 @@ private:
         if (warned_.emplace(list, id).second) {
             gzerr << "[halzebo] Uygulama " << id << " numaralı " << kind
                   << " ile çalışmak istedi, yapılandırmada öyle bir " << kind
-                  << " yok; '" << list << "' listesine ekleyin." << std::endl;
+                  << " yok; '" << list << "' listesine ekleyin ya da pini bir komponente takın."
+                  << std::endl;
         }
     }
 

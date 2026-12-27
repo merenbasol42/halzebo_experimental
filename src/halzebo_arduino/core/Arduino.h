@@ -1,6 +1,6 @@
 /// @file Arduino.h
 /// @brief Arduino'nun Gazebo kartı. Sketch bunu gerçek karttaki gibi görür; işlevlerin
-///        karşılığı core.cpp'dedir, pinlerin neye bağlı olduğu halzebo.yaml'da.
+///        karşılığı core.cpp'dedir, pinlerin neye bağlı olduğu halzebo.yaml'da ve model dosyasında.
 ///
 /// Karşılığı olmayan bir işlev (analogRead, tone, Servo...) derlenirken ya da bağlanırken hata
 /// verir: simülasyonda sessizce hiçbir şey yapmayan işlev yoktur.

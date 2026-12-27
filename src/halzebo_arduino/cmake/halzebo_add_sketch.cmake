@@ -11,7 +11,8 @@
 # LIBRARIES: indirilmiş Arduino kitaplıklarının klasörleri; kaynakları src/ altında ya da
 # doğrudan klasörün içinde olabilir.
 #
-# DEVICES: karta takılı çiplerin simüle karşılıkları (halzebo/i2c_device.hpp). Gazebo'ya bağlanırlar;
+# DEVICES: karta takılı komponentlerin simüle karşılıkları: pinle bağlananlar halzebo/component.hpp,
+# I2C çipleri halzebo/i2c_device.hpp ile yazılır. Gazebo'ya bağlanırlar;
 # sketch'in klasörünün dışında tutun ki gerçek kart için derlenmesinler.
 set(_halzebo_arduino_dir "${CMAKE_CURRENT_LIST_DIR}/..")
 
@@ -65,8 +66,8 @@ function(halzebo_add_sketch name folder)
   set_source_files_properties(${api}/api/Common.cpp ${api}/api/IPAddress.cpp ${api}/api/Print.cpp
     ${api}/api/Stream.cpp ${api}/api/String.cpp PROPERTIES COMPILE_DEFINITIONS HOST)
 
-  add_library(${name} SHARED ${sources} ${ARG_DEVICES} "${dir}/core/core.cpp" "${dir}/core/spi.cpp" "${dir}/core/wire.cpp"
-    ${foreign})
+  add_library(${name} SHARED ${sources} ${ARG_DEVICES} "${dir}/core/core.cpp" "${dir}/core/board.cpp"
+    "${dir}/core/spi.cpp" "${dir}/core/wire.cpp" ${foreign})
   target_include_directories(${name} PRIVATE "${dir}/core" "${folder}")
   target_include_directories(${name} SYSTEM PRIVATE
     "${api}" "${api}/api/deprecated" "${api}/api/deprecated-avr-comp" ${library_dirs})
