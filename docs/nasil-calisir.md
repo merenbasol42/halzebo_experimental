@@ -1,325 +1,271 @@
 # Halzebo nasıl çalışıyor?
 
-Bu belge Halzebo'nun bugün izlediği yolu baştan sona anlatır. Kurulum için [README](../README.md), kararların tek
-tek nedenleri için [tasarim.md](tasarim.md).
+Bu belge şu soruyu yanıtlar: **kodum bir pine PWM veriyor, bu nasıl oluyor da Gazebo'daki motoru döndürüyor?**
+Kurulum için [README](../README.md), kararların nedenleri için [tasarim.md](tasarim.md).
 
-1. [Fikir](#1-fikir)
-2. [Kim neyi yazar?](#2-kim-neyi-yazar)
-3. [Bütün sistem, katman katman](#3-bütün-sistem-katman-katman)
-4. [Tek dosya, iki derleme](#4-tek-dosya-iki-derleme)
-5. [Bir komutun yolculuğu](#5-bir-komutun-yolculuğu)
-6. [Zaman nasıl akar?](#6-zaman-nasıl-akar)
-7. [Örnek: sınır anahtarına kadar git](#7-örnek-sınır-anahtarına-kadar-git)
-8. [Karta takılan çipler: I2C](#8-karta-takılan-çipler-i2c)
-9. [Yanlış yapınca ne olur?](#9-yanlış-yapınca-ne-olur)
-10. [Simülasyonun göstermediği](#10-simülasyonun-göstermediği)
-11. [Neden Arduino, bugün neredeyiz?](#11-neden-arduino-bugün-neredeyiz)
+1. [Dört kavram](#1-dört-kavram)
+2. [Bir PWM'in yolculuğu](#2-bir-pwmin-yolculuğu)
+3. [Dönüş yolu: enkoder](#3-dönüş-yolu-enkoder)
+4. [Zaman nasıl akar?](#4-zaman-nasıl-akar)
+5. [Komponent eklemek](#5-komponent-eklemek)
+6. [I2C komponenti nasıl yazılır?](#6-i2c-komponenti-nasıl-yazılır)
+7. [Baştan sona bir örnek: sınır anahtarı](#7-baştan-sona-bir-örnek-sınır-anahtarı)
+8. [Aynı kod gerçek karta nasıl gidiyor?](#8-aynı-kod-gerçek-karta-nasıl-gidiyor)
+9. [Bütün sistem, katman katman](#9-bütün-sistem-katman-katman)
+10. [Yanlış yapınca ne olur?](#10-yanlış-yapınca-ne-olur)
+11. [Simülasyonun göstermediği](#11-simülasyonun-göstermediği)
+12. [Neden Arduino, bugün neredeyiz?](#12-neden-arduino-bugün-neredeyiz)
 
-## 1. Fikir
+## 1. Dört kavram
 
-**Robotun Arduino kodunu taklit etmiyoruz, kodun kendisini Gazebo'da çalıştırıyoruz.**
+| Kavram | Ne demek? | Gerçekte | Simülasyonda |
+|---|---|---|---|
+| **Kod** | Sizin yazdığınız program | `arm.ino` | Aynı `arm.ino` |
+| **Kart** | Kodu çalıştıran, pinleri olan devre | ESP32, Uno (AVR) | Halzebo'nun **sanal kartı** |
+| **Komponent** | Karta takılan her şey | Motor ve sürücüsü, enkoder, buton, LED, MPU6050 | **Komponent modeli** ve Gazebo'daki parçası |
+| **Kablolama** | Hangi komponent hangi pinde | Jumper kablolar | `halzebo.yaml` |
+
+Bütün fikir şu iki satırdadır:
 
 ```mermaid
-flowchart TB
-    INO["arm.ino
-robotun kodu, tek dosya"]
-    API["Arduino işlevleri
-analogWrite, digitalRead, delay, Serial, Wire"]
-    INO --> API
-    API -->|gerçek kart için derlenince| CORE["Kartın kendi Arduino çekirdeği"]
-    API -->|simülasyon için derlenince| HALZEBO["Halzebo"]
-    CORE --> REAL["Gerçek motor, enkoder, LED"]
-    HALZEBO --> SIM["Gazebo'daki motor, enkoder, LED"]
+flowchart LR
+    subgraph S["Simülasyonda"]
+        direction LR
+        A2["Kod
+aynı arm.ino"] --> B2["Sanal kart
+Halzebo"] -->|"halzebo.yaml"| C2["Komponent modeli
+Gazebo'daki kolu döndürür"]
+    end
+    subgraph G["Gerçekte"]
+        direction LR
+        A1["Kod
+arm.ino"] --> B1["Kart
+ESP32, Uno"] -->|"kablo"| C1["Komponent
+motor"]
+    end
 
     classDef kod fill:#fff3bf,stroke:#e67700,color:#212529
     classDef sim fill:#d0ebff,stroke:#1971c2,color:#212529
     classDef kart fill:#d3f9d8,stroke:#2f9e44,color:#212529
-    class INO,API kod
-    class HALZEBO,SIM sim
-    class CORE,REAL kart
+    style G fill:none,stroke:#2f9e44
+    style S fill:none,stroke:#1971c2
+    class A1,A2 kod
+    class B1,C1 kart
+    class B2,C2 sim
 ```
 
-`arm.ino` motora hiç dokunmaz, yalnızca `analogWrite(9, 172)` der. 9 numaralı pinin arkasında ne olduğunu bilmez.
-Gerçek kartta orada bir motor sürücüsü, simülasyonda Gazebo'daki bir eklem vardır. Kod aynı kaldığı için,
-simülasyonda bulduğunuz hata robotta da olacak olan hatadır.
+Kod motora hiçbir zaman "dön" demez. Karta "9 numaralı pine şu kadar PWM ver" der, gerisini bilmez. Bu yüzden kartı ve
+komponenti sahteleriyle değiştirince kodun haberi olmaz. "Donanım soyutlama" denen şey yalnızca budur.
 
-Donanımı koddan ayıran bu katmana HAL (donanım soyutlama katmanı) denir. Kendi HAL'imizi öğretmek yerine herkesin
-bildiğini kullanıyoruz: **bizim HAL'imiz Arduino'dur.**
+Gazebo tarafında bilmeniz gereken tek kelime **eklem**dir: robotun dönen ya da kayan yeri. Gazebo motor, pin ya da PWM
+bilmez. Bildiği "bu ekleme şu kadar tork uygula" ve "bu eklem şu an hangi açıda" gibi şeylerdir. **Halzebo'nun işi, pin
+dilini eklem diline çevirmektir.**
 
-## 2. Kim neyi yazar?
+> Kaynak kodda ve öbür belgelerde komponente yer yer "aygıt" (`DEVICES`, `I2cDevice`) denir. Aynı şeydir.
+
+## 2. Bir PWM'in yolculuğu
+
+Örneğimiz tek motorlu kol: [`halzebo_example`](../src/halzebo_example). Kod şunu çağırıyor olsun:
+
+```cpp
+digitalWrite(8, HIGH);   // yön: ileri
+analogWrite(9, 172);     // hız: 255 üzerinden 172
+```
+
+### Önce bağlantı: üç dosya birbirini nasıl buluyor?
+
+Kod ile Gazebo'daki kol birbirini tanımaz. Onları iki ortak ad birbirine bağlar: **pin numarası** ve **eklem adı**.
 
 ```mermaid
 flowchart LR
-    subgraph SIZ["Sizin projeniz"]
-        INO["arm.ino
-robotun kodu"]
-        YAML["halzebo.yaml
-hangi pin neye bağlı"]
-        SDF["arm.sdf
-robotun modeli"]
-        DEV["mpu6050.cpp
-takılan çip, gerekiyorsa"]
-    end
-    subgraph HAL["Halzebo"]
-        ARD["halzebo_arduino
-Arduino işlevlerinin
-simülasyondaki karşılığı"]
-        PLUG["halzebo
-Gazebo eklentisi: kodu çalıştırır,
-pinleri eklemlere bağlar"]
-    end
-    GZ["Gazebo
-fizik"]
-    INO --> ARD
-    DEV --> ARD
-    ARD <--> PLUG
-    YAML --> PLUG
-    SDF --> GZ
-    PLUG <--> GZ
+    INO["arm.ino
+analogWrite(9, ...)"]
+    YAML["halzebo.yaml
+pwm: 9
+joint: arm_joint"]
+    SDF["arm.sdf
+joint name = arm_joint"]
+    INO ---|"ortak ad: pin 9"| YAML
+    YAML ---|"ortak ad: arm_joint"| SDF
 
     classDef kod fill:#fff3bf,stroke:#e67700,color:#212529
-    classDef sim fill:#d0ebff,stroke:#1971c2,color:#212529
-    classDef gz fill:#e9ecef,stroke:#495057,color:#212529
-    style SIZ fill:none,stroke:#e67700
-    style HAL fill:none,stroke:#1971c2
-    class INO,YAML,SDF,DEV kod
-    class ARD,PLUG sim
-    class GZ gz
+    class INO,YAML,SDF kod
 ```
 
-Sarı kutular sizin, mavi kutular Halzebo'nundur. Halzebo robotunuzu tanımaz: eklem adları, pinler ve motor değerleri
-hep sizin dosyalarınızdan gelir. Gerçek karta yalnızca `arm.ino` ve kullandığı kitaplıklar gider.
-
-Sarı kutuların en önemlisi kablolamadır. Gerçek robotta kabloyla yaptığınızı burada YAML ile yaparsınız:
+Ortadaki `halzebo.yaml`, "9 numaralı pinin ucunda, `arm_joint`'i döndüren bir motor var" der:
 
 ```yaml
 motors:
-  - joint: arm_joint                            # modeldeki hangi eklemi döndürüyor
-    driver: {type: pwm_dir, pwm: 9, dir: 8}     # sürücü kartın hangi pinlerinde
+  - joint: arm_joint                          # Gazebo'da hangi eklemi döndürüyor
+    driver: {type: pwm_dir, pwm: 9, dir: 8}   # kartın hangi pinlerine takılı
     stall_torque: 2.0     # Nm, dururken, tam gerilimde
     no_load_speed: 6.0    # rad/s, yüksüz, tam gerilimde
     max_torque: 1.5       # Nm, sürücünün akım sınırı
-encoders:
-  - {joint: arm_joint, ticks_per_rev: 4000, a: 2, b: 3}
-outputs:
-  - {pin: 13, visual: led}                      # pin yüksekken modeldeki "led" parlar
 ```
 
-Yeni bir parça eklerken nereye yazacağınız şuna bağlıdır:
+Gazebo açılırken Halzebo bu dosyayı bir kez okur, `arm_joint`'i modelde bulur ve bağlantıyı aklında tutar. Kodunuzu da
+o sırada yükler.
 
-```mermaid
-flowchart TD
-    Q{"Ne ekliyorsunuz?"}
-    Q -->|"Motor ya da enkoder"| M["halzebo.yaml
-motors, encoders"]
-    Q -->|"Buton ya da sınır anahtarı"| I["halzebo.yaml
-inputs"]
-    Q -->|"LED ya da röle"| O["halzebo.yaml
-outputs"]
-    Q -->|"I2C ile konuşan çip"| D["Küçük bir C++ sınıfı
-bölüm 8"]
-    Q -->|"Analog sensör, servo, SPI çipi"| N["Henüz yok"]
-
-    classDef yaml fill:#fff3bf,stroke:#e67700,color:#212529
-    classDef cpp fill:#d0ebff,stroke:#1971c2,color:#212529
-    classDef yok fill:#ffe3e3,stroke:#c92a2a,color:#212529
-    class M,I,O yaml
-    class D cpp
-    class N yok
-```
-
-## 3. Bütün sistem, katman katman
-
-Büyük bir robotta MCU'nun üstünde bir de bilgisayar vardır: haritayı çıkarır, yolu planlar ve MCU'ya hız komutu yollar.
-En üstteki yazılımdan en alttaki motora kadar bütün sistem şöyledir:
+### Sonra altı adım
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 420}}}%%
 flowchart TB
-    PC["KATMAN 1: Bilgisayar (ROS 2)
-Nav2 ve SLAM yolu bulur
-base_driver hız komutunu yollar, ölçümleri alır"]
-    APP["KATMAN 2: Robotun kodu
-arm.ino ve hazır kitaplıklar
-denetim, zaman aşımı, acil durdurma"]
-    API["KATMAN 3: Arduino işlevleri
-analogWrite, attachInterrupt, delay, Serial, Wire"]
-    PC <-->|"seri port"| APP
-    APP <--> API
-
-    subgraph SIM["Simülasyonda"]
-        direction TB
-        S4["KATMAN 4: halzebo_arduino
-işlevlerin simülasyon karşılığı
-simüle I2C çipleri"]
-        S5["KATMAN 5: halzebo eklentisi
-motor sürücüsü, motor, enkoder
-kablolama: halzebo.yaml"]
-        S6["KATMAN 6: Gazebo
-eklemler ve fizik"]
-        S4 <--> S5
-        S5 <--> S6
-    end
-
-    subgraph KART["Gerçek robotta"]
-        direction TB
-        K4["KATMAN 4: Arduino çekirdeği
-işlevlerin o karttaki karşılığı"]
-        K5["KATMAN 5: Kart ve kablolar
-PWM, kesme, I2C
-motor sürücüsü, enkoder, çipler"]
-        K6["KATMAN 6: Robotun kendisi
-motorlar ve mekanik"]
-        K4 <--> K5
-        K5 <--> K6
-    end
-
-    API <--> SIM
-    API <--> KART
-
-    classDef kod fill:#fff3bf,stroke:#e67700,color:#212529
-    classDef sim fill:#d0ebff,stroke:#1971c2,color:#212529
-    classDef kart fill:#d3f9d8,stroke:#2f9e44,color:#212529
-    style SIM fill:none,stroke:#1971c2
-    style KART fill:none,stroke:#2f9e44
-    class PC,APP,API kod
-    class S4,S5,S6 sim
-    class K4,K5,K6 kart
-```
-
-**Komutlar aşağı, ölçümler yukarı gider.** İlk üç katman iki tarafta da aynıdır, değişen yalnızca alttaki üç katmandır.
-Her katman yalnızca komşusunu tanır; altının değiştiğini üsttekiler bu yüzden fark etmez.
-
-- **Seri port:** bilgisayar simülasyonda `/tmp/...` altındaki sanal portu, gerçek robotta `/dev/ttyACM0`'ı açar. ROS 2
-  tarafında değişen yalnızca bu yoldur.
-- **Lidar ve kamera** şemada yoktur, çünkü MCU'dan geçmezler. Simülasyonda Gazebo'dan, gerçek robotta kendi
-  sürücülerinden doğrudan ROS 2'ye gelirler.
-- **Küçük robotta 1. katman gerekmez.** Kol örneğinde bilgisayar yoktur, seri portu yalnızca siz okursunuz.
-- **Altı katmanın hepsini kullanan tek örnek [`tamr`](../src/tamr)'dır.** Onun MCU kodu henüz Arduino'ya taşınmadı: 3. ve 4.
-  katmanda şimdilik eski arayüz, `hal.hpp` durur.
-
-## 4. Tek dosya, iki derleme
-
-```mermaid
-flowchart LR
-    INO["arm.ino"]
-    INO -->|"colcon build"| CPP["C++'a çevrilir,
-Halzebo'nun Arduino
-çekirdeğiyle derlenir"]
-    CPP --> SO["libhalzebo_example.so"]
-    SO --> GZ["Gazebo eklentisi yükler"]
-    INO -->|"Arduino IDE ya da pio run"| AVR["Kartın Arduino
-çekirdeğiyle derlenir"]
-    AVR --> BIN["Karta yüklenen dosya"]
-    BIN --> MCU["Uno, ESP32-S3"]
-
-    classDef kod fill:#fff3bf,stroke:#e67700,color:#212529
-    classDef sim fill:#d0ebff,stroke:#1971c2,color:#212529
-    classDef kart fill:#d3f9d8,stroke:#2f9e44,color:#212529
-    class INO kod
-    class CPP,SO,GZ sim
-    class AVR,BIN,MCU kart
-```
-
-Simülasyon tarafını projenizin `CMakeLists.txt` dosyasındaki tek satır kurar:
-
-```cmake
-halzebo_add_sketch(${PROJECT_NAME} arm)   # arm/ klasöründeki sketch'ten lib<proje adı>.so üretir
-```
-
-Aynı olan **kaynak dosyadır**, derlenmiş dosya değildir. Simülasyondaki `.so` bilgisayarınızın işlemcisi içindir; Uno'nun
-ya da ESP32'nin işlemcisi taklit edilmez. [10. bölümdeki](#10-simülasyonun-göstermediği) sınırların çoğu buradan gelir.
-
-## 5. Bir komutun yolculuğu
-
-[`arm.ino`](../src/halzebo_example/arm/arm.ino) kolu 1 radyana götürürken şu halka döner:
-
-```mermaid
-flowchart LR
-    A["arm.ino
-hata = hedef - açı
-analogWrite(9, ...)"]
-    B["Motor sürücüsü
-pin 9: ne kadar
-pin 8: hangi yöne"]
-    C["Motor
-gerilim ve hızdan
-tork hesaplar"]
-    D["Gazebo fiziği
-torkla kol hızlanır"]
-    E["Enkoder
-açıyı tike,
-tiki pin 2 ve 3'te
-kesmeye çevirir"]
-    A --> B --> C --> D --> E --> A
+    A["1. adım, KOD
+analogWrite(9, 172)"]
+    B["2. adım, SANAL KART
+172 / 255 = 0,675"]
+    C["3. adım, SANAL KART
+pin tablosuna yazar: 9 numara = 0,675"]
+    D["4. adım, KOMPONENT MODELİ
+pin 9 ve pin 8'e bakar, tork hesaplar"]
+    E["5. adım, HALZEBO'DAN GAZEBO'YA
+arm_joint'e bu torku uygula"]
+    F["6. adım, GAZEBO
+kol hızlanır"]
+    A --> B --> C --> D --> E --> F
 
     classDef kod fill:#fff3bf,stroke:#e67700,color:#212529
     classDef sim fill:#d0ebff,stroke:#1971c2,color:#212529
     classDef gz fill:#e9ecef,stroke:#495057,color:#212529
     class A kod
-    class B,C,E sim
-    class D gz
+    class B,C,D,E sim
+    class F gz
 ```
 
-Motor modeli tek bir formüldür ([`Motor.hh`](../src/halzebo/src/Motor.hh)). `duty`, -1 (tam geri) ile 1 (tam ileri)
-arasındaki gerilim oranıdır:
+Her adımı yapan gerçek kod, sadeleştirilmiş olarak aşağıdadır.
 
+**1. Kod `analogWrite`'ı çağırır.** Gerçek kartta bu işlevi ESP32'nin ya da Uno'nun Arduino paketi sağlar. Simülasyonda
+aynı adlı işlevi Halzebo sağlar. İşin püf noktası budur: ad aynı, arkası farklı.
+
+**2. Halzebo'nun `analogWrite`'ı sayıyı orana çevirir** ([`core.cpp`](../src/halzebo_arduino/core/core.cpp)):
+
+```cpp
+void analogWrite(pin_size_t pin, int value)
+{
+    host.pwm_write(host.context, pin, static_cast<float>(value) / 255.0f);   // 172 / 255 = 0,675
+}
 ```
-tork = stall_torque × (duty − hız / no_load_speed)      sonra ±max_torque ile sınırlanır
+
+Gerçek kartta 9 numaralı pin bu sırada saniyede yüzlerce kez açılıp kapanır. Simülasyonda bu dalga üretilmez, yalnızca
+oranı taşınır; motor için önemli olan odur.
+
+**3. Oran sanal kartın pin tablosuna yazılır** ([`System.cc`](../src/halzebo/src/System.cc)):
+
+```cpp
+pwm[9] = 0.675;   // "9 numaralı pinde şu an 0,675 var"
 ```
 
-Aynı halkaya hareketin iki anında bakalım:
+Kodun işi burada biter, motora henüz bir şey olmadı. Gerçekte de böyledir: kart pini sürer, motoru tanımaz.
 
-| | Başlangıç | 0,1 saniye sonra |
+**4. Komponent modeli pinlere bakar.** Halzebo her fizik adımında, yani simülasyonun her milisaniyesinde, YAML'daki her
+motor için şunu yapar:
+
+```cpp
+duty  = pin 8 yüksekse +pwm[9], değilse -pwm[9];             // motor sürücüsünün yaptığı iş
+speed = arm_joint'in şu anki hızı;                           // Gazebo'dan okunur
+tork  = stall_torque * (duty - speed / no_load_speed);       // motorun yaptığı iş
+tork  = -max_torque ile +max_torque arasında sınırla;        // sürücünün akım sınırı
+```
+
+Gerçek hâli [`Motor.hh`](../src/halzebo/src/Motor.hh) içinde birkaç satırdır. Motor ne kadar hızlı dönüyorsa torku o kadar
+düşer; gerçek DC motor da böyledir.
+
+**5. Tork Gazebo'ya verilir:**
+
+```cpp
+ecm.SetComponentData<JointForceCmd>(arm_joint, {tork});
+```
+
+Motorun simülasyona "değdiği" tek satır budur. `ecm`, Gazebo'nun içindeki her şeyin durduğu yerdir; eklemlere oradan ulaşılır.
+
+**6. Gazebo fiziği hesaplar.** Kolun kütlesine ve bu torka bakıp yeni hızını ve açısını bulur, ekranda kol döner.
+
+### Aynı yolculuk, gerçek sayılarla
+
+Örnek kod kolu 1 radyana götürürken, hareketin iki anında:
+
+| | Tam başlangıçta | 0,1 saniye sonra |
 |---|---|---|
-| Kolun açısı, hızı | 0 rad, 0 rad/s | 0,324 rad, 4,31 rad/s |
-| Enkoderin saydığı | 0 tik | 206 tik |
-| Kodun gördüğü hata | 1,0 | 0,676 |
-| `analogWrite(9, ...)` | 255 | 172 |
-| Formülün verdiği tork | 2,0 Nm | −0,09 Nm |
-| Kola uygulanan | **1,5 Nm** (akım sınırı) | **−0,09 Nm** (hafif fren) |
+| Kod: `analogWrite(9, ...)` | 255 | 172 |
+| Pin tablosu: `pwm[9]` | 1,0 | 0,675 |
+| Gazebo'dan okunan hız | 0 | 4,31 rad/s |
+| Motorun torku | 2 × (1,0 − 0) = 2,0 Nm | 2 × (0,675 − 4,31 / 6) = −0,09 Nm |
+| Gazebo'ya verilen | **1,5 Nm** (akım sınırı) | **−0,09 Nm** |
 
-İkinci sütunda kod hâlâ "ileri" diyor, ama motor hafifçe frenliyor. Kol o gerilimin karşılığı olan hızdan daha
-hızlı döndüğü için motor üreteç gibi davranır. Hızı doğrudan ekleme yazan bir simülasyonda bunu göremezsiniz.
+İkinci sütunda kod hâlâ "ileri" diyor ama tork eksi. Kol o PWM'in karşılığından hızlı döndüğü için motor hafifçe
+frenliyor. Kod bunu bilmez, gerçekte de bilmezdi.
 
-Kol böyle böyle hedefe yaklaşır ve 0,47 saniyede hedefin 0,02 radyan yakınına girer. LED o an yanar:
+## 3. Dönüş yolu: enkoder
 
-| Zaman (s) | 0 | 0,10 | 0,25 | 0,50 | 0,75 | 1,0 |
-|---|---|---|---|---|---|---|
-| Açı (rad) | 0 | 0,324 | 0,799 | 0,986 | 0,999 | 0,999 |
+Motor yolu koddan Gazebo'ya gider, enkoder yolu tersine. Kablolaması tek satırdır:
 
-## 6. Zaman nasıl akar?
+```yaml
+encoders:
+  - {joint: arm_joint, ticks_per_rev: 4000, a: 2, b: 3}
+```
 
-Arduino kodu beklemeyi sever: `delay(1000)`, `while (digitalRead(4) == LOW) {}`. Gazebo ise bekleyemez, her
-milisaniyede bir fizik adımı atmak zorundadır. Bunu şöyle çözüyoruz: **kod beklerken sırayı Gazebo'ya bırakır, sonra
-kaldığı satırdan sürer.**
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 420}}}%%
+flowchart LR
+    F["GAZEBO
+arm_joint 0,324 radyanda"]
+    G["KOMPONENT MODELİ
+0,324 / 2π × 4000 = 206 tik"]
+    H["SANAL KART
+yeni her tik için pin 2 ya da 3
+değişir, kesme gelir"]
+    I["KOD
+onEncoderA() çalışır
+ticks = ticks + 1"]
+    F --> G --> H --> I
+
+    classDef kod fill:#fff3bf,stroke:#e67700,color:#212529
+    classDef sim fill:#d0ebff,stroke:#1971c2,color:#212529
+    classDef gz fill:#e9ecef,stroke:#495057,color:#212529
+    class F gz
+    class G,H sim
+    class I kod
+```
+
+Kodunuz açıyı Gazebo'dan hazır almaz, tikleri kendisi sayar. A ve B kablolarını ters takarsanız ya da
+`ticks_per_rev`'i yanlış bilirseniz simülasyonda da yanlış sayar.
+
+İki yolu birleştirince halka kapanır: kod tikleri okur, yeni PWM'i yazar, motor torku değiştirir, kol döner, yeni tikler
+gelir. Kol böylece 0,47 saniyede hedefin 0,02 radyan yakınına girer.
+
+## 4. Zaman nasıl akar?
+
+Arduino kodu beklemeyi sever: `delay(1000)`, `while (digitalRead(4) == LOW) {}`. Gazebo ise bekleyemez, her milisaniyede
+bir fizik adımı atmak zorundadır. Çözüm: **kod beklerken sırayı Gazebo'ya bırakır, sonra kaldığı satırdan sürer.**
 
 ```mermaid
 sequenceDiagram
-    participant G as Gazebo fiziği
-    participant H as Halzebo eklentisi
-    participant S as arm.ino
+    participant G as Gazebo
+    participant H as Halzebo
+    participant K as Kod
 
     G->>H: yeni adım (1 ms)
-    H->>H: enkoder ve girişleri oku
-    H->>S: kaldığın yerden sür
-    S->>S: analogWrite(9, 0)
-    S->>H: delay(1000), sırayı bırakıyorum
+    H->>H: sensör komponentlerini tazele
+    H->>K: kaldığın yerden sür
+    K->>H: analogWrite(9, 172)
+    H->>H: pin tablosuna yaz
+    K->>H: delay(1000), sırayı bırakıyorum
     H->>G: motorun torku
     loop 1000 ms dolana kadar, her adımda
         G->>H: yeni adım
-        H->>S: biriken kesmeleri ver
-        S->>H: süre dolmadı, sıra sende
+        H->>K: gelen kesmeler
+        K->>H: süre dolmadı, sıra sende
         H->>G: motorun torku
     end
-    H->>S: süre doldu
-    S->>S: delay'den sonraki satır
+    H->>K: süre doldu, sonraki satır
 ```
 
-Kodun saati, bilgisayarın değil simülasyonun saatidir. Gazebo'yu duraklatınca `millis()` de durur. Yavaş bilgisayarda
-simülasyon yavaşlar ama sonuç değişmez: aynı komutlar aynı anda gelirse iki çalıştırma aynıdır.
+Şemadaki döngüye dikkat edin: kod uyurken motor dönmeye devam eder, çünkü pin tablosunda hâlâ 0,675 yazar. Gerçek kartta
+da `delay()` PWM'i kesmez.
 
-Her işlevin ne kadar sürdüğünü biz belirleriz:
+Kodun saati bilgisayarın değil simülasyonun saatidir. Gazebo'yu duraklatınca `millis()` de durur. Her işlevin ne kadar
+sürdüğünü Halzebo belirler:
 
 | Kodda | Simülasyonda süresi |
 |---|---|
@@ -332,30 +278,234 @@ Her işlevin ne kadar sürdüğünü biz belirleriz:
 
 İki sonucu akılda tutun:
 
-- **İçinde hiç Arduino işlevi olmayan bekleme Gazebo'yu dondurur**, çünkü sırayı bırakacak bir yer yoktur:
+- **İçinde hiç Arduino işlevi olmayan bekleme Gazebo'yu dondurur**, çünkü sırayı bırakacak yer yoktur:
 
   ```cpp
   while (!bayrak);            // Gazebo donar
   while (!bayrak) yield();    // olur
   ```
 
-- **Sensörler `period_us` aralıklarında tazelenir** (örneklerde 1 ms). Kod o sırada pini yüz kez okusa da aynı değeri
-  görür. Enkoder kenarları kaybolmaz, bir sonraki adımın başında sırayla kesme olarak gelir.
+- **Sensörler `period_us` aralıklarında tazelenir** (örneklerde 1000, yani 1 ms). Kod arada pini yüz kez okusa da aynı
+  değeri görür. Enkoder tikleri kaybolmaz, sonraki adımın başında sırayla gelir.
 
-## 7. Örnek: sınır anahtarına kadar git
+## 5. Komponent eklemek
+
+Yeni bir komponentin nereye yazılacağını, **karta nasıl bağlandığı** belirler:
+
+```mermaid
+flowchart TD
+    Q{"Komponent karta
+nasıl bağlanıyor?"}
+    Q -->|"PWM ve yön pini"| M["halzebo.yaml
+motors"]
+    Q -->|"A ve B pinleri"| E["halzebo.yaml
+encoders"]
+    Q -->|"Tek giriş pini"| I["halzebo.yaml
+inputs"]
+    Q -->|"Tek çıkış pini"| O["halzebo.yaml
+outputs"]
+    Q -->|"I2C"| D["Küçük bir
+C++ sınıfı"]
+    Q -->|"Başka türlü"| N["Henüz yok"]
+
+    classDef yaml fill:#fff3bf,stroke:#e67700,color:#212529
+    classDef cpp fill:#d0ebff,stroke:#1971c2,color:#212529
+    classDef yok fill:#ffe3e3,stroke:#c92a2a,color:#212529
+    class M,E,I,O yaml
+    class D cpp
+    class N yok
+```
+
+**Pinle bağlananlar hazırdır.** Modellerini Halzebo içerir, siz yalnızca YAML'a yazarsınız:
+
+| YAML'da | Komponent | Gazebo'da ne yapar? |
+|---|---|---|
+| `motors` | DC motor ve PWM/yön sürücüsü | Ekleme tork uygular |
+| `encoders` | A/B enkoder | Eklemin açısını tike çevirir |
+| `inputs`, `joint` ile | Sınır anahtarı | Eklem eşiği geçince pini yükseltir |
+| `inputs`, `topic` ile | Buton | Sizin Gazebo konusuna yolladığınız değeri pine verir |
+| `outputs`, `visual` ile | LED | Pin yüksekken modeldeki parçayı parlatır |
+| `outputs`, `topic` ile | Röle gibi | Pinin seviyesini bir Gazebo konusunda yayınlar |
+
+```yaml
+inputs:
+  - {pin: 4, joint: arm_joint, above: 0.80}   # kol 0,80 radyanı geçince pin 4 yükselir
+outputs:
+  - {pin: 13, visual: led}                    # pin 13 yüksekken "led" görseli parlar
+```
+
+**I2C ile bağlananları siz yazarsınız**, çünkü her çipin dili farklıdır. Sonraki bölüm bunu anlatır.
+
+**Henüz eklenemeyenler:** analog sensör (`analogRead`), servo, step motor, L298N gibi iki yön pinli sürücü, SPI, CAN ya
+da ikinci bir seri port kullananlar. Bunlar için önce Halzebo'ya destek eklemek gerekir.
+
+## 6. I2C komponenti nasıl yazılır?
+
+Bir I2C çipini, içinde numaralı kutular olan bir dolap gibi düşünün. Bu kutulara **yazmaç** denir. Kod kutulara sayı
+yazar ya da kutulardan sayı okur, konuşma bundan ibarettir. Hangi kutuda ne olduğunu çipin veri sayfası söyler.
+
+Komponenti yazmak, bu dolabı Gazebo'ya bağlamaktır:
+
+```mermaid
+flowchart LR
+    K["KOD
+Wire.write, Wire.read"]
+    Y["YAZMAÇLAR
+numaralı kutular"]
+    U["update()
+sizin yazdığınız işlev"]
+    G["GAZEBO
+eklemler, gövdeler"]
+    K <-->|"Halzebo taşır"| Y
+    Y <--> U
+    U <--> G
+
+    classDef kod fill:#fff3bf,stroke:#e67700,color:#212529
+    classDef sim fill:#d0ebff,stroke:#1971c2,color:#212529
+    classDef gz fill:#e9ecef,stroke:#495057,color:#212529
+    class K,U kod
+    class Y sim
+    class G gz
+```
+
+Siz yalnızca `update()` işlevini yazarsınız. Halzebo onu her `period_us`'de bir, koddan hemen önce çağırır. İçinde iki
+yönden birine gidersiniz:
+
+- **Sensörse** Gazebo'dan ölç, yazmaca koy: `set(...)`
+- **Motorsa** yazmacı oku, Gazebo'ya uygula: `get(...)`
+
+### Sensör örneği
+
+Hep 25 derece gösteren bir TMP102 sıcaklık sensörü. Gazebo'da sıcaklık olmadığı için değer sabittir:
+
+```cpp
+#include "halzebo/i2c_device.hpp"
+
+class SimulatedTmp102 : public halzebo::I2cRegisters {
+public:
+    void update(gz::sim::EntityComponentManager&, const gz::sim::Model&) override
+    {
+        set_be16(0x00, 25.0 * 256);   // 0 numaralı yazmaç: sıcaklık, yüksek bayt önce
+    }
+};
+static halzebo::I2cConnection<SimulatedTmp102> sensor{0x48};   // 0x48 adresine tak
+```
+
+Gazebo'dan gerçekten ölçen örnek [`mpu6050.cpp`](../src/halzebo_example_imu/gazebo/mpu6050.cpp)'dir. Saniyede 90 derece
+dönen tablada bir ölçümün yolu şöyledir:
+
+```mermaid
+sequenceDiagram
+    participant G as Gazebo
+    participant C as mpu6050.cpp (komponent)
+    participant W as Wire (sanal kart)
+    participant K as Kod ve hazır kitaplık
+
+    G->>C: tablanın hızı 1,571 rad/s
+    C->>C: 90 derece/s × 65,5 = 5895
+    C->>C: yazmaçlara koy, 0x17 ve 0x07
+    K->>W: 0x68'deki çipten 14 bayt oku
+    W->>C: yazmaçları ver
+    C-->>W: ... 0x17 0x07
+    W-->>K: 14 bayt
+    K->>K: 5895 / 65,5 = 90 derece/s
+```
+
+Kitaplık internetten indirilen MPU6050 kitaplığıdır ve değiştirilmemiştir. Baytlar gerçek çipinkiyle aynı düzende
+geldiği için farkı anlamaz.
+
+### Motor örneği
+
+Bu kez PWM pini yok. Motor sürücüsü I2C'de `0x30` adresinde duruyor ve `0x00` yazmacına yazılan hızı (−127 ile 127
+arası) uyguluyor. Bu çipi örnek için uydurdum; gerçeğinde adresi ve yazmaçları veri sayfasından alırsınız.
+
+**Komponent, `gazebo/i2c_motor.cpp`:**
+
+```cpp
+#include <algorithm>
+#include <stdexcept>
+#include <gz/sim/Joint.hh>
+#include "halzebo/i2c_device.hpp"
+
+class I2cMotor : public halzebo::I2cRegisters {
+public:
+    I2cMotor() { set(0x00, 0); }   // hız yazmacı var ve açılışta 0
+
+    void update(gz::sim::EntityComponentManager& ecm, const gz::sim::Model& model) override
+    {
+        // 1. Gazebo'daki eklemi bul, hızını oku
+        gz::sim::Joint joint(model.JointByName(ecm, "arm_joint"));
+        if (!joint.Valid(ecm)) {
+            throw std::runtime_error("arm_joint eklemi yok");
+        }
+        joint.EnableVelocityCheck(ecm);
+        const auto velocity = joint.Velocity(ecm);
+        const double speed = velocity && !velocity->empty() ? (*velocity)[0] : 0.0;
+
+        // 2. Kodun yazdığı hızı yazmaçtan al: -1 ile 1 arası
+        const double duty = static_cast<std::int8_t>(get(0x00)) / 127.0;
+
+        // 3. Torku hesapla, Gazebo'ya ver
+        const double torque = 2.0 * (duty - speed / 6.0);
+        joint.SetForce(ecm, {std::clamp(torque, -1.5, 1.5)});
+    }
+};
+static halzebo::I2cConnection<I2cMotor> motor{0x30};   // 0x30 adresine tak
+```
+
+**Kod, `arm.ino` içindeki `drive`.** `#include <Wire.h>` ve `setup()` içinde `Wire.begin()` de gerekir:
+
+```cpp
+void drive(float duty) {
+  Wire.beginTransmission(0x30);                             // bu adresteki çipe
+  Wire.write(0x00);                                         // 0 numaralı yazmaca
+  Wire.write((byte)(int8_t)(constrain(duty, -1, 1) * 127)); // bu hızı yaz
+  Wire.endTransmission();
+}
+```
+
+**`CMakeLists.txt`.** `DEVICES` ile verilen dosya yalnızca simülasyonda derlenir, gerçek karta gitmez:
+
+```cmake
+halzebo_add_sketch(${PROJECT_NAME} arm DEVICES gazebo/i2c_motor.cpp)
+```
+
+**`halzebo.yaml`.** `motors` bölümünü silin; motor artık bir pinde değil. Enkoder ve LED kalır.
+
+Bunu kol örneğinde çalıştırdığımda kol 1 radyanlık hedefte 0,996'ya gitti; PWM'li motorla 0,999'a gidiyordu.
+
+### İki motor yan yana
+
+[2. bölümdeki](#2-bir-pwmin-yolculuğu) altı adım burada da vardır, yalnızca yapan değişir:
+
+| Adım | PWM motor | I2C motor |
+|---|---|---|
+| Kod ne der? | `analogWrite(9, 172)` | `Wire.write(...)` ile yazmaca 85 |
+| Değer nerede bekler? | Pin tablosunda | Komponentin yazmacında |
+| Eklemi kim söyler? | `halzebo.yaml` | Sınıfın içindeki `"arm_joint"` |
+| Torku kim hesaplar? | Halzebo'nun hazır modeli | Sizin `update()` işleviniz |
+| Gazebo'ya kim verir? | Halzebo | `joint.SetForce(...)` |
+
+Bugün iki pürüz var:
+
+- **Motor yazıyorsanız `period_us` fizik adımıyla aynı olmalı** (örneklerde 1000). Gazebo torku her adımda yeniden ister,
+  `update()` ise `period_us`'de bir çalışır. 10000 yapınca kol hedefi 0,39 radyan aştı ve Halzebo uyarmadı.
+- **Motor formülünü kendiniz yazarsınız.** Halzebo'nun hazır modeli bu sınıflara henüz açık değil.
+
+## 7. Baştan sona bir örnek: sınır anahtarı
 
 Açılışta kolunun nerede olduğunu bilmeyen robotlar, kolu bir anahtara değene kadar sürüp orayı sıfır sayar. Bunu
-sıfırdan kuralım. Önce README'deki [Kendi projeniz](../README.md#kendi-projeniz) komutlarıyla örneği `src/my_robot`
-olarak kopyalayın, sonra iki dosyayı değiştirin.
+kuralım. Önce README'deki [Kendi projeniz](../README.md#kendi-projeniz) komutlarıyla örneği `src/my_robot` olarak
+kopyalayın, sonra iki dosyayı değiştirin.
 
-**Kablolama.** `gazebo/halzebo.yaml`'ın sonuna ekleyin. Kol 0,80 radyanı geçince 4 numaralı pin yükselir:
+**Komponenti ekleyin.** `gazebo/halzebo.yaml`'ın sonuna:
 
 ```yaml
 inputs:
   - {pin: 4, joint: arm_joint, above: 0.80}
 ```
 
-**Kod.** `arm/arm.ino`'nun yeni içeriği:
+**Kodu yazın.** `arm/arm.ino`'nun yeni içeriği:
 
 ```cpp
 // Kolu sınır anahtarına kadar götürür, orayı sıfır sayar, sonra 0.5 radyan geri çekilir.
@@ -440,72 +590,115 @@ anahtar 0.800  durdu 0.840
 
 Çıktı, koda bakınca görünmeyen iki şey söylüyor:
 
-- **Kol anahtara değdiği yerde durmuyor.** 0,800'de değiyor, 0,840'ta duruyor. Anahtarın hemen arkasında mekanik
-  bir dayama olsaydı kol ona çarpardı. Çözüm anahtara daha yavaş yaklaşmaktır.
+- **Kol anahtara değdiği yerde durmuyor.** 0,800'de değiyor, 0,840'ta duruyor. Anahtarın hemen arkasında mekanik bir
+  dayama olsaydı kol ona çarpardı. Çözüm anahtara daha yavaş yaklaşmaktır.
 - **Hedef −0,5 iken kol −0,496'da kalıyor.** Hata küçülünce `fabs(duty) * 255` 1'in altına iner, `analogWrite` tam sayı
   aldığı için 0 olur ve motor durur.
 
 Kopyayla gelen `test/test_arm.py` eski kolun hareketini bekler; `colcon test` için onu da yeni harekete uyarlayın.
 
-## 8. Karta takılan çipler: I2C
+## 8. Aynı kod gerçek karta nasıl gidiyor?
 
-Kartın hatları sayılıdır, takılabilecek çipler sayısız. Bu yüzden işi böldük: **hattı Halzebo sağlar, çipi proje
-yazar.** Simüle çip gerçek çiple aynı dili, yani yazmaç adreslerini ve baytları konuşur. İnternetten indirdiğiniz
-hazır kitaplık da farkı anlamaz.
-
-[`halzebo_example_imu`](../src/halzebo_example_imu) örneğinde bir tabla saniyede 90 derece döner. Hızını, üstündeki
-MPU6050'nin jiroskobundan öğrenir. Bir ölçümün yolu şöyledir:
+`arm.ino` iki kez, iki farklı yolla derlenir:
 
 ```mermaid
-sequenceDiagram
-    participant S as turntable.ino
-    participant L as MPU6050_light (hazır kitaplık)
-    participant W as Wire (Halzebo)
-    participant C as mpu6050.cpp (simüle çip)
-    participant G as Gazebo
+flowchart LR
+    INO["arm.ino"]
+    INO -->|"colcon build"| CPP["Halzebo'nun
+Arduino işlevleriyle
+derlenir"]
+    CPP --> GZ["Gazebo yükler"]
+    INO -->|"Arduino IDE ya da pio run"| AVR["Kartın kendi
+Arduino işlevleriyle
+derlenir"]
+    AVR --> MCU["ESP32-S3'e ya da
+Uno'ya yüklenir"]
 
-    C->>G: tabla ne hızla dönüyor?
-    G-->>C: 1,571 rad/s (90 derece/s)
-    C->>C: 90 × 65,5 = 5895, yazmaçlara 0x17 0x07
-    S->>L: mpu.update()
-    L->>W: 0x68'e yaz: 0x3B'den başla
-    L->>W: 14 bayt iste
-    W->>C: oku
-    C-->>W: ... 0x17 0x07
-    W-->>L: 14 bayt (hattın süresi kadar bekletir)
-    L->>L: 5895 / 65,5 = 90
-    S->>L: mpu.getGyroZ()
-    L-->>S: 90 derece/s
+    classDef kod fill:#fff3bf,stroke:#e67700,color:#212529
+    classDef sim fill:#d0ebff,stroke:#1971c2,color:#212529
+    classDef kart fill:#d3f9d8,stroke:#2f9e44,color:#212529
+    class INO kod
+    class CPP,GZ sim
+    class AVR,MCU kart
 ```
 
-Simüle çipin özü, Gazebo'dan aldığını veri sayfasındaki yazmaca koymaktır. Şu, hep 25 derece gösteren bir TMP102
-sıcaklık sensörüdür:
+Gerçek karta yalnızca `arm.ino` ve kullandığı kitaplıklar gider. `halzebo.yaml`, `arm.sdf` ve yazdığınız I2C
+komponentleri gitmez, çünkü orada gerçek kablolar ve gerçek komponentler vardır.
 
-```cpp
-#include "halzebo/i2c_device.hpp"
+Aynı olan **kaynak dosyadır**, derlenmiş dosya değildir. Simülasyonda kod bilgisayarınızın işlemcisinde çalışır, ESP32'nin
+ya da AVR'nin işlemcisi taklit edilmez. [11. bölümdeki](#11-simülasyonun-göstermediği) sınırların çoğu buradan gelir.
 
-class SimulatedTmp102 : public halzebo::I2cRegisters {
-public:
-    void update(gz::sim::EntityComponentManager&, const gz::sim::Model&) override
-    {
-        set_be16(0x00, 25.0 * 256);   // 0 numaralı yazmaç: sıcaklık, yüksek bayt önce
-    }
-};
-static halzebo::I2cConnection<SimulatedTmp102> sensor{0x48};   // 0x48 adresine tak
+## 9. Bütün sistem, katman katman
+
+Büyük bir robotta kartın üstünde bir de bilgisayar vardır: haritayı çıkarır, yolu planlar ve karta hız komutu yollar.
+En üstteki yazılımdan en alttaki motora kadar bütün sistem şöyledir:
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 420}}}%%
+flowchart TB
+    PC["KATMAN 1: Bilgisayar (ROS 2)
+Nav2 ve SLAM yolu bulur
+base_driver hız komutunu yollar, ölçümleri alır"]
+    APP["KATMAN 2: Kod
+arm.ino ve hazır kitaplıklar
+denetim, zaman aşımı, acil durdurma"]
+    API["KATMAN 3: Arduino işlevleri
+analogWrite, attachInterrupt, delay, Serial, Wire"]
+    PC <-->|"seri port"| APP
+    APP <--> API
+
+    subgraph SIM["Simülasyonda"]
+        direction TB
+        S4["KATMAN 4: Sanal kart
+pin tablosu, kesmeler, saat, I2C hattı"]
+        S5["KATMAN 5: Komponent modelleri
+motor, enkoder, anahtar, I2C çipleri
+kablolama: halzebo.yaml"]
+        S6["KATMAN 6: Gazebo
+eklemler ve fizik"]
+        S4 <--> S5
+        S5 <--> S6
+    end
+
+    subgraph KART["Gerçek robotta"]
+        direction TB
+        K4["KATMAN 4: Kart
+ESP32, Uno"]
+        K5["KATMAN 5: Komponentler
+motor, enkoder, anahtar, I2C çipleri
+kablolama: gerçek kablolar"]
+        K6["KATMAN 6: Robotun gövdesi
+kol, tekerlek, yer"]
+        K4 <--> K5
+        K5 <--> K6
+    end
+
+    API <--> SIM
+    API <--> KART
+
+    classDef kod fill:#fff3bf,stroke:#e67700,color:#212529
+    classDef sim fill:#d0ebff,stroke:#1971c2,color:#212529
+    classDef kart fill:#d3f9d8,stroke:#2f9e44,color:#212529
+    style SIM fill:none,stroke:#1971c2
+    style KART fill:none,stroke:#2f9e44
+    class PC,APP,API kod
+    class S4,S5,S6 sim
+    class K4,K5,K6 kart
 ```
 
-Dosyayı `DEVICES` ile verirsiniz. Böylece yalnızca simülasyonda derlenir, gerçek karta gitmez:
+**Komutlar aşağı, ölçümler yukarı gider.** İlk üç katman iki tarafta da aynıdır, değişen yalnızca alttaki üç katmandır.
 
-```cmake
-halzebo_add_sketch(${PROJECT_NAME} my_sketch
-  LIBRARIES libraries/MPU6050_light   # iki tarafta da kullanılır
-  DEVICES gazebo/tmp102.cpp)          # yalnızca simülasyonda
-```
+- **Seri port:** bilgisayar simülasyonda `/tmp/...` altındaki sanal portu, gerçek robotta `/dev/ttyACM0`'ı açar. ROS 2
+  tarafında karta ilişkin değişen yalnızca bu yoldur.
+- **Lidar ve kamera** şemada yoktur, çünkü karta değil bilgisayara bağlıdırlar.
+- **Küçük robotta 1. katman gerekmez.** Kol örneğinde seri portu yalnızca siz okursunuz.
+- **Altı katmanın hepsini kullanan tek örnek [`tamr`](../src/tamr)'dır.** Kart kodu henüz Arduino'ya taşınmadı: 3. ve 4.
+  katmanda şimdilik eski arayüz, `hal.hpp` durur.
 
-Neden kestirmeden "Gazebo'dan açısal hızı ver" diyen bir işlev yazmıyoruz? Çünkü o zaman ölçek, birim ve eksen
-hataları görünmezdi, hazır kitaplık da hiç denenmemiş olurdu. Bedeli, çipin veri sayfasını okumanızdır.
+Halzebo iki pakettir: [`halzebo_arduino`](../src/halzebo_arduino) Arduino işlevlerinin simülasyondaki karşılığını ve I2C
+hattını, [`halzebo`](../src/halzebo) ise pin tablosunu, hazır komponent modellerini ve Gazebo bağlantısını içerir.
 
-## 9. Yanlış yapınca ne olur?
+## 10. Yanlış yapınca ne olur?
 
 Kural şudur: **hiçbir şey çalışıyormuş gibi görünmez.** Aşağıdakiler örneği bilerek bozunca çıkan iletilerdir:
 
@@ -519,11 +712,11 @@ Kural şudur: **hiçbir şey çalışıyormuş gibi görünmez.** Aşağıdakile
 Pin uyarısında kod çalışmayı sürdürür. YAML hatalarında Gazebo açık kalır ama robot sürülmez; terminalde
 `MCU uygulaması çalışmıyor` yazar.
 
-## 10. Simülasyonun göstermediği
+## 11. Simülasyonun göstermediği
 
-Halzebo kodunuzun **mantığını** ve robotla **ilişkisini** dener. Kartın kendisini denemez.
+Halzebo kodunuzun **mantığını** ve komponentlerle **ilişkisini** dener. Kartın kendisini denemez.
 
-| Simülasyonda görülür | Yalnızca gerçek kartta görülür |
+| Simülasyonda görülür | Yalnızca gerçek robotta görülür |
 |---|---|
 | Ters yön, yanlış pin numarası | Gevşek kablo, elektriksel gürültü |
 | Yanlış kazanç, hedefi aşma, titreme | Motorun sürtünmesi, dişli boşluğu, pilin zayıflaması |
@@ -531,12 +724,13 @@ Halzebo kodunuzun **mantığını** ve robotla **ilişkisini** dener. Kartın ke
 | Yanlış enkoder çözünürlüğü | Kesmenin hesabın ortasında gelmesi (yarış koşulu) |
 | Çip ölçeği ve birim hatası | Uno'da 16 bitlik `int`'in taşması, belleğin yetmemesi |
 
-Sol sütunun da bir koşulu var: **YAML gerçeği anlatmalı.** Motorun değerlerini ya da çipin yazmacını yanlış biliyorsanız
-simülasyon da sizinle birlikte yanılır.
+Sol sütunun da bir koşulu var: **komponenti doğru anlatmalısınız.** Motorun değerlerini ya da çipin yazmacını yanlış
+biliyorsanız simülasyon da sizinle birlikte yanılır.
 
-## 11. Neden Arduino, bugün neredeyiz?
+## 12. Neden Arduino, bugün neredeyiz?
 
-İlk sürümde kendi HAL'imiz vardı: `hal.hpp`. Çalışıyordu, ama kullanıcının kodunu ona göre baştan yazması gerekiyordu.
+Kod ile kart arasında ortak bir dil gerekiyordu. İlk sürümde bu dili kendimiz yazmıştık: `hal.hpp`. Çalışıyordu, ama
+kullanıcının kodunu ona göre baştan yazması gerekiyordu. Arduino zaten birçok kartın konuştuğu ortak dildir.
 
 | | Önceki yol: `hal.hpp` | Bugünkü yol: Arduino |
 |---|---|---|
@@ -544,17 +738,18 @@ simülasyon da sizinle birlikte yanılır.
 | Elindeki kod | Yeniden yazılır | Standart işlevleri kullanıyorsa olduğu gibi derlenir |
 | `delay()` ve bekleyen döngü | Kullanılamaz, Gazebo donar | Çalışır |
 | Hazır kitaplıklar | Uyarlanmadan kullanılamaz | Standart işlevlerle yetinenler çalışır |
-| Yeni kart desteği | Her kart için HAL sınıfı yazılır | Kartın Arduino çekirdeği zaten var |
+| Yeni kart desteği | Her kart için ayrı sınıf yazılır | Kartın Arduino paketi zaten var |
 | Bedeli | Kullanıcının emeği | ESP32'nin `ledc`'si, FreeRTOS gibi karta özel kod simülasyonda derlenmez |
 
 Bugünkü durum:
 
 | | |
 |---|---|
-| ✅ Çalışıyor | Motor, enkoder, buton, LED, `Serial`, I2C çipleri; hepsi Gazebo'da, otomatik testleriyle |
+| ✅ Çalışıyor | Motor, enkoder, buton, LED, `Serial`, I2C hattı; hepsi Gazebo'da, otomatik testleriyle |
+| 🟡 Yarım | I2C motor yazılabiliyor, ama [6. bölümdeki](#6-i2c-komponenti-nasıl-yazılır) iki pürüzle ve otomatik testi yok |
 | 🟡 Yarım | Örnekler Uno ve ESP32-S3 için derlendi, ama gerçek motor ya da sensörle hiç denenmedi |
 | 🟡 Taşınacak | Büyük örnek [`tamr`](../src/tamr) hâlâ `hal.hpp` kullanıyor; taşınınca `hal.hpp` silinecek |
-| ❌ Yok | `analogRead`, `Servo`, SPI çipleri, PWM ve yön pinli olandan başka motor sürücüsü |
+| ❌ Yok | `analogRead`, servo, step motor, SPI ve CAN, PWM ve yön pinli olandan başka pinli sürücü |
 
 [rapor.md](rapor.md) Arduino'ya geçmeden önce yazıldı. Ölçümleri `hal.hpp`'li sürümündür; "var olan kod olduğu gibi
 çalışmaz" gibi eleştirilerinin bir bölümü bugünkü yolla karşılandı.
