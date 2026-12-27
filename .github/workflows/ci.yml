@@ -1,0 +1,76 @@
+# README'deki kurulumu, içinde yalnızca ROS 2 olan boş bir kapta uygular ve testleri çalıştırır.
+# Komutlar README'dekilerle aynı ve aynı sıradadır; README değişirse burası da değişmelidir.
+# Komutları && ile bağlamayın: zincirin ortasındaki hata adımı durdurmaz.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Aynı dala yeni bir push gelince eskisinin denemesi durur
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  readme:
+    name: README'deki kurulum ve testler
+    runs-on: ubuntu-24.04
+    container: ros:jazzy
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      # Önce yalnızca küçük örneğin bağımlılıkları kurulur: tamr'ınkiler bir eksiği gizlemesin
+      - name: "5 dakikada başla: bağımlılıklar"
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          sudo apt update
+          rosdep update
+          rosdep install --from-paths src/halzebo src/halzebo_arduino src/halzebo_components src/halzebo_example --ignore-src -y
+
+      - name: "5 dakikada başla: derleme"
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --symlink-install --packages-up-to halzebo_example
+
+      - name: "5 dakikada başla: testler"
+        run: |
+          source install/setup.bash
+          colcon test --packages-up-to halzebo_example
+          colcon test-result --verbose
+
+      - name: "Kendi projeniz: örneğin kopyası"
+        run: |
+          source install/setup.bash
+          cp -r src/halzebo_example src/my_robot
+          sed -i 's/halzebo_example/my_robot/' src/my_robot/{package.xml,CMakeLists.txt,gazebo/halzebo.yaml}
+          colcon build --symlink-install --packages-up-to my_robot
+          source install/setup.bash
+          colcon test --packages-select my_robot
+          colcon test-result --verbose
+          rm -r src/my_robot build/my_robot install/my_robot
+
+      - name: "Bütün paketler: bağımlılıklar"
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          rosdep install --from-paths src --ignore-src -y
+
+      - name: "Bütün paketler: derleme"
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --symlink-install
+
+      - name: "Bütün paketler: testler"
+        run: |
+          source install/setup.bash
+          colcon test
+          colcon test-result --verbose
