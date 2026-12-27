@@ -40,6 +40,11 @@ const std::string kPotentiometer = R"(<component type="HalzeboPotentiometer">
     <pin>14</pin> <joint>axle</joint> <min>-1.0</min> <max>3.0</max></component>)";
 const std::string kButton =
     R"(<component type="HalzeboButton"><pin>5</pin> <topic>/test/button</topic></component>)";
+const std::string kServo = R"(<component type="HalzeboServo">
+    <pin>12</pin> <joint>axle</joint> <min>-1.0</min> <max>1.5</max>
+    <stall_torque>1.0</stall_torque> <no_load_speed>5.0</no_load_speed></component>)";
+const std::string kUltrasonic = R"(<component type="HalzeboUltrasonic">
+    <trig>10</trig> <echo>11</echo> <link>base</link></component>)";
 const std::string kLed = R"(<component type="HalzeboLed">
     <pin>13</pin> <visual>led</visual> <topic>/test/led</topic></component>)";
 
@@ -58,6 +63,10 @@ public:
                     axle.ResetPosition(ecm, {start_angle});
                 }
                 placed_ = true;
+                if (move_to) {
+                    axle.ResetPosition(ecm, {*move_to});
+                    move_to.reset();
+                }
                 if (hold_speed) {
                     axle.SetVelocity(ecm, {*hold_speed});
                 }
@@ -113,6 +122,7 @@ public:
 
     double start_angle = 0.0;          ///< Tekerleğin ilk fizik adımındaki açısı
     std::optional<double> hold_speed;  ///< Verilirse tekerlek motorsuz, bu hızla döner
+    std::optional<double> move_to;     ///< Verilirse tekerlek sonraki adımda bu açıya konur
     std::vector<double> angles;
     std::vector<double> speeds;
     std::vector<double> glow;  ///< `led` görselinin yaydığı yeşil ışık; hiç komut almadıysa -1
@@ -149,6 +159,9 @@ private:
                             "</serial>" + components +
                             R"(</plugin>
   </model>
+  <model name="wall"><static>true</static><pose>1.05 0 0 0 0 0</pose><link name="link">
+    <collision name="c"><geometry><box><size>0.1 1 1</size></box></geometry></collision>
+  </link></model>
 </world></sdf>)");
         return config;
     }
@@ -362,6 +375,50 @@ TEST(Potentiometer, FollowsTheJointAndStopsAtItsEnds)
     EXPECT_EQ(turn(-10.0, 1000), "0 ");
 }
 
+TEST(Servo, GoesToTheAngleWithinItsSpeedAndLetsGoWhenDetached)
+{
+    Bench bench(kServo);
+    bench.run(100);
+    EXPECT_EQ(bench.angles.back(), 0.0);  // Darbe yokken boşta
+    bench.send("q");
+    bench.run(1000);
+    EXPECT_NEAR(bench.angles.back(), 1.5, 0.01);
+    EXPECT_LE(*std::max_element(bench.speeds.begin(), bench.speeds.end()), 5.0);
+    EXPECT_GT(*std::max_element(bench.speeds.begin(), bench.speeds.end()), 3.0);
+    bench.send("w");
+    bench.run(1500);
+    EXPECT_NEAR(bench.angles.back(), -1.0, 0.01);
+
+    const auto pushed = [&] {
+        bench.move_to = 0.3;
+        bench.run(1000);
+        return bench.angles.back();
+    };
+    EXPECT_NEAR(pushed(), -1.0, 0.01);  // İtilince geri döner
+    bench.send("x");
+    bench.run(200);
+    EXPECT_NEAR(pushed(), 0.3, 0.01);  // Boştayken dönmez
+}
+
+class Ultrasonic : public testing::TestWithParam<int> {};
+
+// Yankı fizik adımından ince ölçülür: 1 mm, 5,8 us'dir
+TEST_P(Ultrasonic, EchoLastsAsLongAsTheSoundTravels)
+{
+    const auto measured = [](const std::string& pose) {
+        Bench bench(changed(kUltrasonic, "</link>", "</link><pose>" + pose + "</pose>"), GetParam());
+        bench.run(50);
+        bench.send("u");
+        bench.run(100);
+        return std::stod(bench.ask(""));
+    };
+    EXPECT_NEAR(measured("0 0 0 0 0 0"), 2.0 / 343 * 1e6, 2.0);    // Duvar 1 m ötede
+    EXPECT_NEAR(measured("0.9 0 0 0 0 0"), 0.2 / 343 * 1e6, 2.0);
+    EXPECT_NEAR(measured("0 0 0 0 0 3.1416"), 38000, 2.0);         // Önü boş
+}
+
+INSTANTIATE_TEST_SUITE_P(Periods, Ultrasonic, testing::Values(1000, 10000));
+
 TEST(Button, TheTopicSetsThePin)
 {
     Bench bench(kButton);
@@ -410,7 +467,7 @@ TEST(Led, ARelayNeedsNoVisual)
 
 TEST(Components, RestartWithTheWorld)
 {
-    Bench bench(kMotor + kEncoder + kSwitches + kPotentiometer + kButton + kLed);
+    Bench bench(kMotor + kEncoder + kSwitches + kPotentiometer + kButton + kLed + kUltrasonic);
     for (int i = 0; i < 3; ++i) {
         bench.send("fL");
         bench.run(500);
@@ -421,6 +478,9 @@ TEST(Components, RestartWithTheWorld)
         EXPECT_EQ(bench.speeds.back(), 0.0);
         EXPECT_EQ(bench.glow.back(), 0.0);
         EXPECT_EQ(bench.ask("t"), count(0, 0));
+        bench.send("u");
+        bench.run(20);
+        EXPECT_NEAR(std::stod(bench.ask("")), 5831.0, 2.0);  // Duvar 1 m ötede
     }
 }
 
@@ -445,6 +505,8 @@ TEST(Components, SayWhatIsWrongInTheSdf)
     expect_error(changed(kSwitches, "<above>", "<below>1</below><above>"),
                  "tam olarak biri yazılmalı");
     expect_error(changed(kPotentiometer, "<min>-1.0", "<min>3.0"), "<min>, <max>'tan küçük olmalı");
+    expect_error(changed(kServo, "<max>1.5", "<max>-1.5"), "<min>, <max>'tan küçük olmalı");
+    expect_error(changed(kUltrasonic, "<link>base", "<link>govde"), "modelde 'govde' gövdesi yok");
     expect_error(changed(kButton, "<topic>/test/button</topic>", ""), "<topic> eksik");
     expect_error(changed(kLed, "<visual>led", "<visual>lamba"),
                  "modelde 'lamba' görseli yok. Modeldeki görseller: led");

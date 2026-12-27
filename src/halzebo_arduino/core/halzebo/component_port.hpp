@@ -67,5 +67,17 @@ void set(std::uint8_t pin, double duty);
 /// çağrıya kalır.
 void deliver(void (*edge)(std::uint8_t pin, bool level));
 
+/// Pin::write_at ile verilenlerden en yakınının zamanı; yoksa UINT64_MAX
+std::uint64_t next_timed();
+/// O en yakın olanı pine yazar
+void apply_next_timed();
+
 }  // namespace board
+
+/// Kartın kendi ürettiği darbeler (tone, Servo): kod başka iş yaparken de sürer. Pin her
+/// `period_us`'de bir, `high_us` boyunca yüksek kalır. Pin zaten darbe üretiyorsa yeni değerler
+/// sonraki darbede geçerli olur. `function`: uyarıda yazılacak ad.
+void start_pulses(std::uint8_t pin, double period_us, double high_us, const char* function);
+/// Süren darbe tamamlanır, yenisi başlamaz: servo yarım darbeyi başka bir açı sanmasın
+void finish_pulses(std::uint8_t pin);
 }  // namespace halzebo

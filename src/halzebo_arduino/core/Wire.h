@@ -3,7 +3,7 @@
 ///        komponentleri proje kendisi yazar: halzebo/i2c.hpp.
 ///
 /// Uno'nunki gibi bir seferde en çok 32 bayt taşır ve setClock() hızında sürer: 100 kHz'de 14 bayt
-/// okumak 1,5 ms'dir. Kart yalnızca denetleyicidir; Wire.begin(adres) ve onRequest() derlenmez.
+/// okumak 1,5 ms'dir. Kart yalnızca denetleyicidir; Wire.begin(adres) derlenmez.
 
 #pragma once
 
@@ -30,6 +30,12 @@ public:
             clock_ = frequency;
         }
     }
+
+    /// Kartı hatta çip yapan işlevler: kart yalnızca denetleyici olduğu için `callback` hiç
+    /// çağrılmaz, bir uyarı yazılır. SerialTransfer gibi, kullanmasanız da onları derleyen
+    /// kitaplıklar için vardır.
+    void onReceive(void (*callback)(int));
+    void onRequest(void (*callback)());
 
     void beginTransmission(uint8_t address);
     /// 0: tamam, 1: 32 bayttan uzun, 2: adreste komponent yok, 3: komponent veriyi geri çevirdi,

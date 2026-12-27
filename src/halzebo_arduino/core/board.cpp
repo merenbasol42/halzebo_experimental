@@ -29,12 +29,19 @@ struct Edge {
     bool level;
 };
 
+struct Timed {
+    std::uint64_t time_us;
+    Pin* pin;
+    bool level;
+};
+
 struct State {
     std::vector<Type> types;
     std::vector<Pin*> pins;  ///< Takılı olanlar
     double duties[256] = {};
     const Pin* writers[256] = {};
     std::vector<Edge> edges;  ///< Komponentlerin yazıp kodun henüz görmediği değişiklikler
+    std::vector<Timed> timed;  ///< write_at ile verilenler, zaman sırasıyla
     bool finished = false;
     std::exception_ptr callback_error;
     /// Sonda durur ki önce yıkılsın: pinler yıkılırken yukarıdaki listelerden çıkar
@@ -139,6 +146,10 @@ Pin::~Pin()
     }
     auto& all = state().pins;
     all.erase(std::remove(all.begin(), all.end(), this), all.end());
+    auto& timed = state().timed;
+    timed.erase(std::remove_if(timed.begin(), timed.end(),
+                               [this](const Timed& t) { return t.pin == this; }),
+                timed.end());
     if (state().writers[number_] == this) {
         state().writers[number_] = nullptr;
     }
@@ -156,12 +167,20 @@ double Pin::duty() const { return state().duties[connected_number()]; }
 
 void Pin::write(bool level) { write_analog(level ? 1.0 : 0.0); }
 
-void Pin::write_analog(double ratio)
+void Pin::write_at(std::uint64_t time_us, bool level)
+{
+    become_writer();
+    auto& timed = state().timed;
+    const auto later = std::upper_bound(
+        timed.begin(), timed.end(), time_us,
+        [](std::uint64_t time, const Timed& other) { return time < other.time_us; });
+    timed.insert(later, {time_us, this, level});
+}
+
+/// Pine yazan tek komponent olur; olamıyorsa hata
+void Pin::become_writer()
 {
     const std::uint8_t number = connected_number();
-    if (std::isnan(ratio)) {
-        fail(number, "komponentin yazdığı oran bir sayı değil (NaN)");
-    }
     const Pin*& writer = state().writers[number];
     if (writer != this) {
         if (writer) {
@@ -172,6 +191,15 @@ void Pin::write_analog(double ratio)
         }
         writer = this;
     }
+}
+
+void Pin::write_analog(double ratio)
+{
+    const std::uint8_t number = connected_number();
+    if (std::isnan(ratio)) {
+        fail(number, "komponentin yazdığı oran bir sayı değil (NaN)");
+    }
+    become_writer();
     const bool before = level();
     set(number, std::clamp(ratio, 0.0, 1.0));
     if (level() != before) {
@@ -209,6 +237,18 @@ void deliver(void (*edge)(std::uint8_t pin, bool level))
     for (const Edge& e : std::exchange(state().edges, {})) {
         edge(e.pin, e.level);
     }
+}
+
+std::uint64_t next_timed()
+{
+    return state().timed.empty() ? UINT64_MAX : state().timed.front().time_us;
+}
+
+void apply_next_timed()
+{
+    const Timed next = state().timed.front();
+    state().timed.erase(state().timed.begin());
+    next.pin->write(next.level);
 }
 
 }  // namespace board

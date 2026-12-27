@@ -45,6 +45,12 @@ public:
     /// Art arda yazılanlar kaybolmaz: her biri kodun kesme işlevine ayrı ayrı ulaşır.
     void write(bool level);
 
+    /// write() gibi, ama seviye kartın saati `time_us` olunca değişir. Bir fizik adımından kısa ya da
+    /// süresi ölçülecek darbeler içindir (HC-SR04'ün yankısı): on_change() içinde, gelen
+    /// Change::time_us'nin üstüne ekleyerek verin. Geçmiş bir an, hemen demektir. Bekleyenler
+    /// zaman sırasıyla olur, araya giren write() onları silmez.
+    void write_at(std::uint64_t time_us, bool level);
+
     /// Analog çıkışlı sensör: pindeki gerilimin, kartın ölçebildiği en yüksek gerilime oranı, 0..1.
     /// Kod onu analogRead ile okur. Aralığın dışı, gerçek çeviricideki gibi uçta kalır. digitalRead
     /// ve kesmeler için 0,5'ten itibaren yüksektir. İlk değer yine configure() içinde yazılır.
@@ -58,6 +64,7 @@ private:
     friend void set(std::uint8_t number, double duty);
 
     std::uint8_t connected_number() const;
+    void become_writer();
 
     int number_ = -1;
     std::function<void(const Change&)> on_change_;

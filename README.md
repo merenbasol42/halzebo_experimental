@@ -7,8 +7,8 @@ katmanı) ve Gazebo kelimelerinin birleşiminden gelir; HAL olarak Arduino'yu ku
 
 > **Durum:** Erken deneme. Bu repo Halzebo'nun geliştirildiği çalışma alanıdır, kendi reposu değildir.
 >
-> - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, enkoder, anahtar ve potansiyometre okuyor, LED yakıyor, seri porttan haberleşiyor. Kendi komponentinizi (motor sürücüsü, sensör, I2C ya da SPI çipi) yazabiliyorsunuz. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
-> - **Henüz yok:** gerçek motorlarla deneme, `Servo`, `pulseIn` (HC-SR04), `shiftIn`, `shiftOut`, `tone`, ikinci bir seri port (`Serial1`), aynı kodu birden çok robotta çalıştırma.
+> - **Çalışıyor:** Arduino sketch'i Gazebo'da motorları gerilim ve tork sınırlarıyla sürüyor, servo döndürüyor, enkoder, anahtar, potansiyometre ve mesafe sensörü (HC-SR04) okuyor, LED yakıyor, seri porttan haberleşiyor. Kendi komponentinizi (motor sürücüsü, sensör, I2C ya da SPI çipi) yazabiliyorsunuz. `delay()` ve bekleyen döngüler simülasyonu durdurmuyor.
+> - **Henüz yok:** gerçek motorlarla deneme, CAN, ikinci bir seri port (`Serial1`), aynı kodu birden çok robotta çalıştırma.
 
 ## 5 dakikada başla
 
@@ -141,9 +141,11 @@ Sık kullanılanlar [`halzebo_components`](src/halzebo_components/components) pa
 | `type` | Komponent | Alanları | Kodda |
 |---|---|---|---|
 | `HalzeboMotor` | DC motor ve PWM/yön sürücüsü | yukarıdakiler | `analogWrite(9, ...)`, `digitalWrite(8, ...)` |
+| `HalzeboServo` | Hobi servosu | `pin`, `joint`, `min`, `max` (0 ve 180 derecedeki açı, rad), `stall_torque`, `no_load_speed` | `servo.write(90)` |
 | `HalzeboEncoder` | A/B enkoder | `a`, `b`, `joint`, `ticks_per_rev` | `attachInterrupt(...)` |
 | `HalzeboSwitch` | Sınır anahtarı | `pin`, `joint`, `above` ya da `below` (rad ya da m) | `digitalRead(4)`, `attachInterrupt(...)` |
 | `HalzeboPotentiometer` | Ekleme bağlı potansiyometre | `pin`, `joint`, `min`, `max` (0 ve en büyük değerin okunduğu yer, rad ya da m) | `analogRead(A0)` |
+| `HalzeboUltrasonic` | HC-SR04 mesafe sensörü | `trig`, `echo`, `link`; isteğe bağlı `pose` | `pulseIn(11, HIGH)` |
 | `HalzeboButton` | Buton | `pin`, `topic` | `digitalRead(5)`, `attachInterrupt(...)` |
 | `HalzeboLed` | LED ya da röle | `pin`; `visual`, `topic` ya da ikisi | `digitalWrite(13, ...)` |
 
@@ -169,14 +171,27 @@ gerekenler:
 - **İçinde hiçbir Arduino işlevi çağrılmayan bekleme Gazebo'yu dondurur:** `while (!bayrak);` yerine
   `while (!bayrak) yield();` yazın.
 - **Kesmeler `period_us` aralıklarında, topluca gelir.** O aralıktan kısa darbeler de kesme olur, ama
-  `loop()` içindeki `digitalRead` onları göremez. Enkoderi kesmeyle okuyun, yoksa tik kaçırırsınız.
+  `loop()` içindeki `digitalRead` onları göremez. Enkoderi kesmeyle okuyun, yoksa tik kaçırırsınız. HC-SR04 gibi
+  süresi ölçülen darbeler bunun dışındadır: tam anında gelir.
+- **`Servo.h` ESP32'de başka bir kitaplıktır.** Gazebo'da hazırdır, Uno'da Arduino'nun `Servo` kitaplığını kurarsınız.
+  O kitaplığın denediğimiz sürümü (1.3.0) ESP32'nin yeni çekirdeğiyle derlenmedi; orada aynı işlevleri veren
+  [ESP32Servo](https://github.com/madhephaestus/ESP32Servo) derleniyor:
+
+  ```cpp
+  #ifdef ARDUINO_ARCH_ESP32
+  #include <ESP32Servo.h>
+  #else
+  #include <Servo.h>
+  #endif
+  ```
+
 - **`int` 32 bittir,** Uno'da 16. Uno'daki taşma hatası simülasyonda görülmez.
 - **`analogRead` 0 ile 1023 arasında okur,** Uno'daki gibi. ESP32'de ise 0 ile 4095 arasındadır; aynı kod orada da
   doğru okusun diye `setup()`'ta `analogReadResolution(10)` çağırın. Uno'da bu işlev yoktur, satırı `#ifndef __AVR__`
   ile ayırın. `A0`, model dosyasında 14 numaralı pindir, `A1` 15, böyle sürer.
 - **Karta özel kod derlenmez:** `PORTB` gibi yazmaçlar, ESP32'nin `ledc` işlevleri, FreeRTOS. Böyle satırları
   `#ifndef ARDUINO_ARCH_GAZEBO` ile ayırabilirsiniz. Henüz karşılığı olmayan Arduino işlevleri de derlenirken
-  `undefined reference to 'tone(unsigned char, ...)'` gibi bir hata verir, sessizce boş çalışmaz.
+  `undefined reference to 'analogReference'` gibi bir hata verir, sessizce boş çalışmaz.
 
 Kod Gazebo sürecinin içinde çalışır. Durdurup incelemek için `gz sim -s -r` ile penceresiz açın,
 `sudo gdb -p $(pgrep -f '^gz sim')` ile bağlanın, `break loop` ve `continue` yazın.

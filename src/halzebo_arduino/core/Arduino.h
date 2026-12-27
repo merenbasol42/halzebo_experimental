@@ -2,7 +2,7 @@
 /// @brief Arduino'nun Gazebo kartı. Sketch bunu gerçek karttaki gibi görür; işlevlerin
 ///        karşılığı core.cpp'dedir, pinlere takılı komponentler model dosyasındadır.
 ///
-/// Karşılığı olmayan bir işlev (tone, Servo...) derlenirken ya da bağlanırken hata
+/// Karşılığı olmayan bir işlev (ledcAttach, Serial1...) derlenirken ya da bağlanırken hata
 /// verir: simülasyonda sessizce hiçbir şey yapmayan işlev yoktur.
 
 #pragma once

@@ -80,7 +80,7 @@ function(halzebo_add_sketch name folder)
   endforeach()
 
   add_library(${name} SHARED ${sources} ${device_sources} "${dir}/core/core.cpp" "${dir}/core/board.cpp"
-    "${dir}/core/spi.cpp" "${dir}/core/wire.cpp" ${foreign})
+    "${dir}/core/servo.cpp" "${dir}/core/spi.cpp" "${dir}/core/wire.cpp" ${foreign})
   target_include_directories(${name} PRIVATE "${dir}/core" "${folder}")
   target_include_directories(${name} SYSTEM PRIVATE
     "${api}" "${api}/api/deprecated" "${api}/api/deprecated-avr-comp" ${library_dirs})

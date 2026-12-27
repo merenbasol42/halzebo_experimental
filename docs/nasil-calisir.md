@@ -280,8 +280,10 @@ sürdüğünü Halzebo belirler:
 | `delay(5)` | 5 ms |
 | `millis()`, `micros()`, `digitalRead()`, `yield()` | 10 µs |
 | `analogRead()` | 100 µs |
+| `pulseIn()` | Darbe bitene ya da süre dolana kadar; 1 µs'ye kadar doğru ölçer |
+| `shiftIn()` | 80 µs |
 | `loop()`'un bir turu | 10 µs, artı içindekiler |
-| `digitalWrite()`, `analogWrite()`, hesaplar | 0 |
+| `digitalWrite()`, `analogWrite()`, `shiftOut()`, `tone()`, `servo.write()`, hesaplar | 0; ses ve servo darbeleri kod başka iş yaparken sürer |
 | `Serial.print()` | 64 baytlık tampon dolana kadar 0, sonra baud hızında bekletir |
 | `Wire`, `SPI` | Hattın hızına göre: 100 kHz I2C'de 14 bayt okumak yaklaşık 1,5 ms, 1 MHz SPI'da 0,1 ms |
 
@@ -295,7 +297,7 @@ sürdüğünü Halzebo belirler:
   ```
 
 - **Kod, sensörlerin yeni değerini `period_us` aralıklarında görür** (örneklerde 1000, yani 1 ms). Arada pini yüz kez
-  okusa da aynı değeri alır. Enkoder tikleri kaybolmaz, sonraki adımın başında sırayla gelir.
+  okusa da aynı değeri alır. Zamanı belli darbeler (HC-SR04'ün yankısı) bunun dışındadır, adımın içinde de değişir. Enkoder tikleri kaybolmaz, sonraki adımın başında sırayla gelir.
 
 ## 5. Komponent eklemek
 
@@ -336,9 +338,11 @@ halzebo::Component"]
 | `type` | Komponent | Alanları | Gazebo'da ne yapar? |
 |---|---|---|---|
 | `HalzeboMotor` | DC motor ve PWM/yön sürücüsü | `pwm`, `dir`, `joint`, `stall_torque`, `no_load_speed`, `max_torque` | Ekleme tork uygular |
+| `HalzeboServo` | Hobi servosu | `pin`, `joint`, `min`, `max`, `stall_torque`, `no_load_speed` | Eklemi, darbenin eninin söylediği açıya götürür |
 | `HalzeboEncoder` | A/B enkoder | `a`, `b`, `joint`, `ticks_per_rev` | Eklemin hareketini tike çevirir |
 | `HalzeboSwitch` | Sınır anahtarı | `pin`, `joint`, `above` ya da `below` | Eklem eşiği geçince pini yükseltir |
 | `HalzeboPotentiometer` | Ekleme bağlı potansiyometre | `pin`, `joint`, `min`, `max` | Eklemin konumunu analog gerilime çevirir |
+| `HalzeboUltrasonic` | HC-SR04 mesafe sensörü | `trig`, `echo`, `link`, isteğe bağlı `pose` | Önündeki en yakın `<collision>`'a uzaklığı ölçer |
 | `HalzeboButton` | Buton | `pin`, `topic` | Sizin Gazebo konusuna yolladığınız değeri pine verir |
 | `HalzeboLed` | LED ya da röle | `pin`; `visual`, `topic` ya da ikisi | Pin yüksekken modeldeki parçayı parlatır, seviyesini konuda yayınlar |
 
@@ -366,7 +370,7 @@ halzebo_add_sketch(${PROJECT_NAME} arm DEVICES ${HALZEBO_COMPONENTS})
 ayrıcalığı yoktur, sizin kullanacağınız araçla yazılmışlardır. Birini biraz değiştirmek isterseniz dosyasını projenize
 kopyalayıp sınıfın adını değiştirin.
 
-**Henüz eklenemeyenler:** `Servo`, CAN ya da ikinci bir seri port kullananlar. Bunlar
+**Henüz eklenemeyenler:** CAN ya da ikinci bir seri port kullananlar. Bunlar
 kartın özellikleridir, önce sanal karta eklenmeleri gerekir.
 
 ### Kendi pin komponentiniz: L298N
@@ -529,6 +533,7 @@ yalnızca adını söyler. Kopyalama adımları: [README](../README.md#komponent
 | `pin.level()` | Pin yüksek mi? | LED, röle |
 | `pin.on_change(...)` | Pin her değiştiğinde haber verir | Step motorun STEP darbeleri |
 | `pin.write(true)` | Pini komponent sürer, kod `digitalRead` ya da kesmeyle görür | Enkoder, anahtar |
+| `pin.write_at(an, true)` | `write` gibi, ama kartın saati o ana gelince | HC-SR04'ün yankısı |
 | `pin.write_analog(0.33)` | Pindeki gerilimi komponent belirler, kod `analogRead` ile okur | Potansiyometre, pil gerilimi |
 
 - **`on_change` kısa darbeleri de yakalar.** Kod 1 ms içinde 50 darbe yollarsa 50'sinin de yükselişi ve düşüşü,
@@ -539,6 +544,25 @@ yalnızca adını söyler. Kopyalama adımları: [README](../README.md#komponent
 - **`update()` koddan hemen önce çalışır.** Kod sensörün o adımdaki değerini görür; motor ise yeni PWM'i bir fizik adımı
   (1 ms) sonra uygular.
 - **Eklemin konumu ve hızı ilk `update()`'te henüz boştur.** Gazebo onları ilk fizik adımında hesaplar.
+
+### Süresi ölçülen darbe
+
+HC-SR04 mesafeyi sayı olarak değil, bir darbenin süresi olarak söyler. Kod önce TRIG'i 10 µs yükseltir, sensör ses yollar.
+Yankı dönene kadar da ECHO'yu yüksek tutar. 1 m ötedeki duvar için:
+
+| Adım | Ne olur? |
+|---|---|
+| Kod TRIG'i düşürür | `on_change`, düştüğü anı verir: `change.time_us` |
+| Komponent yolu hesaplar | Ses 1 m gider, 1 m döner: 2 / 343 = 5831 µs |
+| Komponent darbeyi ısmarlar | `echo_.write_at(start, true)`, `echo_.write_at(start + 5831, false)` |
+| Kod | `pulseIn(ECHO, HIGH)` 5831 döndürür |
+
+Darbe fizik adımına yuvarlanmaz; 1 ms'lik adımla bile mesafe milimetrenin altında doğrudur. Kod `pulseIn` yerine kesme
+kullanırsa kesme de tam o anda gelir. Bütünü [`ultrasonic.cpp`](../src/halzebo_components/components/ultrasonic.cpp)'dedir;
+uzaklığı Gazebo'nun fizik motoru, sensörden çıkan ışınlarla ölçer.
+
+`Servo` ve `tone` ters yöndedir: darbeyi kart üretir, komponent `on_change` ile ölçer
+([`servo.cpp`](../src/halzebo_components/components/servo.cpp)).
 
 ### Analog sensör
 
@@ -1002,7 +1026,7 @@ Kural şudur: **hiçbir şey çalışıyormuş gibi görünmez.** Aşağıdakile
 | I2C adresini yanlış yazmak | `I2C: 0x30 adresinde komponent yok (takılı olanlar: 0x31).` |
 | SPI'da CS pinini LOW yapmayı unutmak | `SPI: seçili komponent yok, okunan her bayt 0xFF'tir. Kod önce CS pinini LOW yapmalı (takılı olanlar: CS pini 10).` |
 | Komponentte tanımlanmamış bir yazmacı okumak | `I2C 0x68: kod 0x77 yazmacını okudu, ama komponentte bu yazmaç yok.` |
-| Henüz karşılığı olmayan `tone` | Derlenmez: `arm.ino:39: undefined reference to 'tone(unsigned char, ...)'` |
+| Henüz karşılığı olmayan `analogReference` | Derlenmez: `arm.ino:39: undefined reference to 'analogReference'` |
 | Komponentte `pin.write(0.3)` yazmak | Derlenmez; analog değer için `write_analog` vardır |
 
 Pin, I2C ve SPI uyarılarında kod çalışmayı sürdürür. Model dosyasındaki `<plugin>` ve komponent hatalarında Gazebo açık kalır ama robot sürülmez; terminalde
@@ -1041,12 +1065,12 @@ Bugünkü durum:
 
 | | |
 |---|---|
-| ✅ Çalışıyor | Motor, enkoder, buton, LED, `analogRead`, `Serial`, I2C ve SPI hatları; hepsi Gazebo'da, otomatik testleriyle |
+| ✅ Çalışıyor | Motor, servo, enkoder, mesafe sensörü, buton, LED, `analogRead`, `pulseIn`, `tone`, `Serial`, I2C ve SPI hatları; hepsi Gazebo'da, otomatik testleriyle |
 | ✅ Çalışıyor | Pinle bağlanan kendi komponentiniz ([5. bölüm](#5-komponent-eklemek)); örneği L298N, Gazebo'da otomatik testli |
 | ✅ Çalışıyor | I2C ve SPI ile bağlanan kendi komponentiniz ([6. bölüm](#6-i2c-ve-spi-komponenti-nasıl-yazılır)); örnekleri MPU6050 ve MCP3008, Gazebo'da otomatik testli |
 | ✅ Çalışıyor | Bütün bir robot: [`tamr`](../src/tamr). Kart kodu Gazebo'da ROS 2 ile, gerçek ESP32-S3'te ise kartın taklit ettiği tekerleklerle denendi |
 | 🟡 Yarım | Örnekler Uno ve ESP32-S3 için derlendi, ama gerçek motor ya da sensörle hiç denenmedi |
-| ❌ Yok | `Servo`, `Serial1` ve CAN; step motor yazılabilir ama hazır örneği yok |
+| ❌ Yok | `Serial1` ve CAN; step motor yazılabilir ama hazır örneği yok |
 
 [rapor.md](rapor.md) Arduino'ya geçmeden önce yazıldı. Ölçümleri `hal.hpp`'li sürümündür; "var olan kod olduğu gibi
 çalışmaz" gibi eleştirilerinin bir bölümü bugünkü yolla karşılandı.

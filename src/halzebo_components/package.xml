@@ -3,7 +3,7 @@
 <package format="3">
   <name>halzebo_components</name>
   <version>0.0.0</version>
-  <description>Halzebo'nun hazır komponentleri: motor, enkoder, sınır anahtarı, buton ve LED (deneysel).</description>
+  <description>Halzebo'nun hazır komponentleri: motor, servo, enkoder, sınır anahtarı, mesafe sensörü, buton ve LED (deneysel).</description>
   <maintainer email="merenbasol@gmail.com">meren</maintainer>
   <license>TODO: License declaration</license>
 

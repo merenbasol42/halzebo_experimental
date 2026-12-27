@@ -1,4 +1,6 @@
 // test_components.cc'nin sketch'i. Seri porttan gelen her harf bir iştir.
+#include <Servo.h>
+
 const int PWM = 9;
 const int DIR = 8;
 const int ENCODER_A = 2;
@@ -7,6 +9,11 @@ const int ABOVE = 4;
 const int BELOW = 6;
 const int BUTTON = 5;
 const int LED = 13;
+const int TRIG = 10;
+const int ECHO = 11;
+const int SERVO = 12;
+
+Servo servo;
 
 volatile long ticks = 0;
 volatile int firstEdge = 0;  // Enkoderin ilk değişen ucu
@@ -40,6 +47,18 @@ void loop() {
       break;
     case 'a': report(analogRead(A0)); break;
     case 'b': report(digitalRead(BUTTON)); break;
+    case 'u':
+      digitalWrite(TRIG, HIGH);
+      delayMicroseconds(10);
+      digitalWrite(TRIG, LOW);
+      report(pulseIn(ECHO, HIGH));
+      break;
+    case 'q':
+      servo.attach(SERVO);
+      servo.write(180);
+      break;
+    case 'w': servo.write(0); break;
+    case 'x': servo.detach(); break;
   }
 }
 

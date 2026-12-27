@@ -127,6 +127,15 @@ void TwoWire::spend_bytes(size_t count) const
     delayMicroseconds(static_cast<unsigned>((bits * 1000000 + clock_ - 1) / clock_));
 }
 
+static void report_peripheral(const char* function)
+{
+    std::fprintf(stderr, "[halzebo] I2C: kod Wire.%s çağırdı, ama kart hatta çip olamaz; verdiği "
+                 "işlev hiç çağrılmayacak.\n", function);
+}
+
+void TwoWire::onReceive(void (*)(int)) { report_peripheral("onReceive"); }
+void TwoWire::onRequest(void (*)()) { report_peripheral("onRequest"); }
+
 void TwoWire::beginTransmission(uint8_t address)
 {
     address_ = address;
