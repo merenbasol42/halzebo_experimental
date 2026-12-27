@@ -17,7 +17,10 @@
 #include <string>
 
 #include <gz/math/Pose3.hh>
+#include <gz/sim/Util.hh>
+#include <gz/sim/components/Pose.hh>
 #include <gz/sim/components/RaycastData.hh>
+#include <gz/sim/config.hh>
 
 #include "halzebo/component.hpp"
 
@@ -62,6 +65,9 @@ public:
             data.rays.push_back({pose.Pos(), pose.CoordPositionAdd(direction * kMaxRange)});
         }
         ecm.SetComponentData<RaycastData>(link_, data);
+        // Gazebo 8.16'dan beri ışınlar buna göre yerleştirilir; fizik motoru onu her adımda yeniler
+        ecm.SetComponentData<gz::sim::components::WorldPose>(link_, gz::sim::worldPose(link_, ecm));
+        request_rays(ecm);
 
         trig_.on_change([this](const halzebo::board::Change& change) {
             if (change.level()) {
@@ -78,17 +84,33 @@ public:
 
     void update(gz::sim::EntityComponentManager& ecm) override
     {
-        const auto* data = ecm.Component<RaycastData>(link_);
+        request_rays(ecm);
+        const auto& results = ecm.Component<RaycastData>(link_)->Data().results;
+        if (results.size() <= first_ray_ + kConeRays) {
+            // İlk fizik adımından önce sonuç yoktur; sonra da gelmiyorsa "önü boş" sanılmasın
+            if (++updates_without_rays_ > 10) {
+                throw std::runtime_error("Gazebo'nun fizik motoru ışınları ölçmüyor");
+            }
+            return;
+        }
+        updates_without_rays_ = 0;
         distance_ = INFINITY;
-        // İlk fizik adımından önce sonuç yoktur; bir şeye değmeyen ışının sonucu NaN'dır
         for (std::size_t i = first_ray_; i <= first_ray_ + kConeRays; ++i) {
-            if (i < data->Data().results.size() && data->Data().results[i].fraction >= 0.0) {
-                distance_ = std::min(distance_, data->Data().results[i].fraction * kMaxRange);
+            if (results[i].fraction >= 0.0) {  // Bir şeye değmeyen ışınınki NaN'dır
+                distance_ = std::min(distance_, results[i].fraction * kMaxRange);
             }
         }
     }
 
 private:
+    /// Gazebo 8.16'dan beri ışınlar yalnızca istenen adımda ölçülür; öncekiler hep ölçer
+    void request_rays([[maybe_unused]] gz::sim::EntityComponentManager& ecm) const
+    {
+#if GZ_SIM_MAJOR_VERSION > 8 || GZ_SIM_MINOR_VERSION >= 16
+        ecm.SetComponentData<gz::sim::components::NeedsRaycast>(link_, true);
+#endif
+    }
+
     /// Sesin gidip gelme süresi
     std::uint64_t echo_us() const
     {
@@ -101,6 +123,7 @@ private:
     halzebo::board::Pin trig_, echo_;
     gz::sim::Entity link_ = gz::sim::kNullEntity;
     std::size_t first_ray_ = 0;
+    int updates_without_rays_ = 0;
     double distance_ = INFINITY;
     std::uint64_t triggered_us_ = 0;
     std::uint64_t busy_until_us_ = 0;  ///< Ölçüm sürerken gelen tetik yok sayılır
