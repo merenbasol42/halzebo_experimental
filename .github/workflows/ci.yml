@@ -1,5 +1,6 @@
 # README'deki kurulumu, içinde yalnızca ROS 2 olan boş bir kapta uygular ve testleri çalıştırır.
 # Komutlar README'dekilerle aynı ve aynı sıradadır; README değişirse burası da değişmelidir.
+# Sondaki paket tarifi docs/komponentler.md'nin 5. bölümündendir.
 # Komutları && ile bağlamayın: zincirin ortasındaki hata adımı durdurmaz.
 name: CI
 
@@ -35,7 +36,7 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           sudo apt update
           rosdep update
-          rosdep install --from-paths src/halzebo src/halzebo_arduino src/halzebo_components src/halzebo_example --ignore-src -y
+          rosdep install --from-paths src/halzebo --ignore-src -y
 
       - name: "5 dakikada başla: derleme"
         run: |
@@ -51,7 +52,7 @@ jobs:
       - name: "Kendi projeniz: örneğin kopyası"
         run: |
           source install/setup.bash
-          cp -r src/halzebo_example src/my_robot
+          cp -r src/halzebo/halzebo_example src/my_robot
           sed -i 's/halzebo_example/my_robot/' src/my_robot/{package.xml,CMakeLists.txt,gazebo/arm.sdf}
           colcon build --symlink-install --packages-up-to my_robot
           source install/setup.bash
@@ -75,19 +76,63 @@ jobs:
           colcon test
           colcon test-result --verbose
 
-      # Kopyalanan paket, yine kopyalanan bir projede find_package ile kullanılır
-      - name: "Komponentinizi paylaşmak: örneğin kopyası"
+      # Tarifteki paket, kopyalanan bir projede find_package ile kullanılır
+      - name: "Komponentinizi paylaşmak: belgedeki paket"
         run: |
           source install/setup.bash
-          cp -r src/halzebo_example_component src/my_components
-          sed -i 's/halzebo_example_component/my_components/g' src/my_components/{package.xml,CMakeLists.txt,cmake/components.cmake}
-          rosdep install --from-paths src/my_components --ignore-src -y
-          cp -r src/halzebo_example src/my_robot
+          mkdir -p src/my_components/{components,cmake}
+          cat > src/my_components/components/tmp102.cpp <<'EOF'
+          #include "halzebo/component.hpp"
+          #include "halzebo/i2c.hpp"
+
+          class Tmp102 : public halzebo::Component {
+              void configure(const sdf::Element& sdf, const gz::sim::Model&,
+                             gz::sim::EntityComponentManager&) override
+              {
+                  registers_.connect(halzebo::required<int>(sdf, "address"));
+                  registers_.set_be16(0x00, 25.0 * 256);
+              }
+              halzebo::board::I2cRegisters registers_;
+          };
+          HALZEBO_COMPONENT(Tmp102)
+          EOF
+          cat > src/my_components/cmake/components.cmake <<'EOF'
+          if(NOT TARGET my_components::components)
+            add_library(my_components::components INTERFACE IMPORTED)
+            target_sources(my_components::components INTERFACE
+              "${CMAKE_CURRENT_LIST_DIR}/../components/tmp102.cpp")
+          endif()
+          EOF
+          cat > src/my_components/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(my_components C CXX)
+
+          find_package(ament_cmake REQUIRED)
+          find_package(halzebo_arduino REQUIRED)
+
+          install(DIRECTORY components DESTINATION share/${PROJECT_NAME})
+          ament_export_dependencies(halzebo_arduino)
+          ament_package(CONFIG_EXTRAS cmake/components.cmake)
+          EOF
+          cat > src/my_components/package.xml <<'EOF'
+          <package format="3">
+            <name>my_components</name>
+            <version>0.0.0</version>
+            <description>Komponentlerim</description>
+            <maintainer email="you@example.com">you</maintainer>
+            <license>TODO</license>
+            <buildtool_depend>ament_cmake</buildtool_depend>
+            <depend>halzebo_arduino</depend>
+            <export><build_type>ament_cmake</build_type></export>
+          </package>
+          EOF
+          cp -r src/halzebo/halzebo_example src/my_robot
           sed -i 's/halzebo_example/my_robot/' src/my_robot/{package.xml,CMakeLists.txt,gazebo/arm.sdf}
           sed -i 's|<build_depend>halzebo_components</build_depend>|&<build_depend>my_components</build_depend>|' src/my_robot/package.xml
           sed -i 's|^halzebo_add_sketch(.*HALZEBO_COMPONENTS}|find_package(my_components REQUIRED)\n& my_components::components|' src/my_robot/CMakeLists.txt
+          sed -i 's|<component type="HalzeboMotor">|<component type="Tmp102"><address>0x48</address></component>&|' src/my_robot/gazebo/arm.sdf
+          grep -q Tmp102 src/my_robot/gazebo/arm.sdf
           colcon build --symlink-install --packages-up-to my_robot
           source install/setup.bash
-          grep -q As5600 install/my_robot/lib/libmy_robot.so
-          colcon test --packages-select my_components my_robot
+          colcon test --packages-select my_robot
           colcon test-result --verbose

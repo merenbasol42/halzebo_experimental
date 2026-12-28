@@ -1,7 +1,8 @@
 # Tasarım kararları
 
 Halzebo'nun ilk çalışan diliminde verilen kararlar ve nedenleri. Hepsi deneme amaçlıdır;
-beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu söyler.
+beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu söyler. `tamr` robotunun kararları
+[src/tamr/tasarim.md](../src/tamr/tasarim.md)'dedir.
 
 ```
  ROS 2                 seri port              Gazebo süreci
@@ -38,16 +39,17 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 | **`tone` ve `Servo` pinde gerçek darbeler üretir**, komponente frekans ya da açı söylenmez. PWM ise yine yalnızca orandır. | Komponent gerçek servo gibi yalnızca pini görür; yanlış darbe eni de görülür. Bir servo saniyede 100 değişikliktir, PWM binlerce olurdu. | `core.cpp`, `servo.cpp` |
 | **`Servo.h` çekirdeğin içindedir**, Arduino'nun kitaplığı derlenmez. | O kitaplık her kartın zamanlayıcısına ayrı yazılmıştır, Gazebo'yu tanımaz. | `Servo.h` |
 | **Karşılığı olmayan işlev derlenmez.** Tek istisna `Wire.onReceive` ve `onRequest`: çağrılırsa uyarı yazar. | Boş bir işlev, çalışıyormuş gibi görünürdü. SerialTransfer gibi kitaplıklar o ikisini, kullanılmasalar da derler. | `core.cpp` |
-| **Halzebo kartın donanımını sağlar, karta takılan çipi proje yazar.** Çip, `Wire`'ın ya da `SPI`'nin arkasında bayt düzeyinde konuşan bir komponenttir. | Kartın hatları sonlu, çipler sonsuzdur. Bayt düzeyi, çipin hazır kitaplığının da değişmeden çalışmasını ve ölçek, birim, eksen hatalarının görülmesini sağlar. Bedeli: kullanıcı veri sayfası okur. MPU6050 ve MCP3008 yalnızca örnektir, bir çip listesi tutulmayacak. | `i2c.hpp`, `spi.hpp`, `wire.cpp`, `spi.cpp` |
+| **Halzebo kartın donanımını sağlar, karta takılan çip bir komponenttir**, hazır değilse proje yazar. Çip, `Wire`'ın ya da `SPI`'nin arkasında bayt düzeyinde konuşan bir komponenttir. | Kartın hatları sonlu, çipler sonsuzdur. Bayt düzeyi, çipin hazır kitaplığının da değişmeden çalışmasını ve ölçek, birim, eksen hatalarının görülmesini sağlar. Bedeli: hazırı olmayan çip için kullanıcı veri sayfası okur. | `i2c.hpp`, `spi.hpp`, `wire.cpp`, `spi.cpp` |
 | **I2C ve SPI uçları, `board::Pin` gibi komponentin içine konan parçalardır**; komponent onlardan türemez. | Bütün komponentler aynı yoldan takılır, `update` hepsinde her fizik adımında çalışır. Bir çip hattın yanında kesme pini de taşıyabilir, iki adreste durabilir. İlk sürümde I2C çipi ayrı bir sınıftı, adresi C++'ta yazılırdı ve `period_us`'de bir güncellenirdi: `period_us: 10000` ile I2C motor hedefi 0,39 radyan aşıyordu. | `i2c.hpp`, `spi.hpp`, `registers.hpp` |
 | **SPI komponenti CS pininden seçilir ve pin, kod dokunana kadar yüksektir.** Mod ve bit sırası denetlenir, SCK/MISO/MOSI denetlenmez. | Yanlış mod ve unutulan CS en sık SPI hatalarıdır, sessiz kalmamalı. Hat pinleri kartın kendisine aittir. | `spi.cpp` |
 | **SPI'da bir konuşma, CS düştüğü andaki yazmaçları okur.** | Bayt bayt okuyan kod arada Gazebo'ya sıra verebilir; iki ölçümün baytları karışmasın. Gerçek çiplerin çoğu da böyle yapar. | `SpiRegisters` |
-| **Pinle çalışan komponenti de proje yazar**: `halzebo::Component`. Kartın pinleri `halzebo::board`'dan, eklemler doğrudan `gz::sim`'den gelir; arada bir `halzebo::sim` yoktur. | L298N gibi her sürücü için eklentiyi değiştirmek gerekmez; kullanıcı Gazebo'nun sunduğu her şeyi kullanabilir. Bedeli: biraz Gazebo API'si bilmek gerekir. | `component.hpp`, `board.hpp`, `board.cpp` |
+| **Pinle çalışan komponent de aynı yoldan yazılır**: `halzebo::Component`. Kartın pinleri `halzebo::board`'dan, eklemler doğrudan `gz::sim`'den gelir; arada bir `halzebo::sim` yoktur. | L298N gibi her sürücü için eklentiyi değiştirmek gerekmez; kullanıcı Gazebo'nun sunduğu her şeyi kullanabilir. Bedeli: biraz Gazebo API'si bilmek gerekir. | `component.hpp`, `board.hpp`, `board.cpp` |
 | **Komponent model dosyasında `<component type="...">` ile takılır ve alanlarını kendisi okur**, Gazebo eklentileri gibi. Halzebo yalnızca türü bulur, elemanı olduğu gibi verir. | YAML listeleri yalnızca Halzebo'nun bildiği komponentleri tanır; burada herkesinki aynı yolla bulunur. Pin değişince yeniden derlenmez. İlk sürümde kablolama C++ dosyasındaydı, bu yüzden değişti. Bedeli: Halzebo alanları bilmediği için, yanlış yazılmış isteğe bağlı bir alanı yakalayamaz; zorunlular `required` ile yakalanır. | `component.hpp`, `System.cc` |
 | **Komponent ayrı bir `<plugin>` değildir**, sketch'le aynı `.so`'da derlenir. | Pin tablosu o `.so`'nun içindedir. Bedeli: komponent kaynak olarak paylaşılır, derlenmiş olarak değil. | `board.cpp`, `halzebo_add_sketch.cmake` |
-| **Hazır motor, servo, enkoder, anahtar, potansiyometre, mesafe sensörü, buton ve LED ayrı bir pakettedir** (`halzebo_components`) ve yalnızca `component.hpp` ile `board.hpp`'yi kullanır. | Kullanıcınınkinden ayrıcalıkları olmaz; bir eksik çıkınca araç herkes için gelişir (`required_joint`, `required_positive`). Eklentinin kendisi hiçbir komponenti tanımaz; YAML'daki eski motor ve enkoder listeleri `tamr` taşınınca silindi. | `halzebo_components` |
+| **Hazır komponentler ayrı bir pakettedir** (`halzebo_components`) ve yalnızca `component.hpp` ile `board.hpp`'yi kullanır. | Kullanıcınınkinden ayrıcalıkları olmaz; bir eksik çıkınca araç herkes için gelişir (`required_joint`, `required_positive`). Eklentinin kendisi hiçbir komponenti tanımaz; YAML'daki eski motor ve enkoder listeleri `tamr` taşınınca silindi. | `halzebo_components` |
 | **Hazır komponentler `DEVICES ${HALZEBO_COMPONENTS}` ile seçilir**, kullanıcının dosyalarıyla aynı yoldan. | `halzebo_add_sketch`'e onları tanıyan bir satır girmez, başka bir paket de komponentlerini böyle dağıtabilir. Bedeli: kullanılmayanlar da derlenir. | `halzebo_components.cmake` |
-| **Paylaşılan komponent paketi `DEVICES`'a bir CMake `INTERFACE` hedefiyle verilir** (`halzebo_example_component::components`). | Hedef, kaynaklarla birlikte onların kitaplıklarını da taşır; kullanan proje kitaplığı bilmez. Unutulan `find_package` derlemede söylenir; boş kalan bir değişken ise ancak Gazebo açılınca belli olurdu. Kitaplığı olmayan `${HALZEBO_COMPONENTS}` değişken olarak kaldı. | `halzebo_add_sketch.cmake`, `halzebo_example_component` |
+| **Örneklerin çipleri (L298N, MPU6050, MCP3008, AS5600) hazır komponenttir**, ayrı örnek paketleri yoktur. | Her örnek aynı kol modelini ve proje dosyalarını tekrarlıyordu, `mpu6050.cpp` `tamr`'da ikinci kez duruyordu. Kendi komponentini yazan da bu dosyalardan başlar. Bedeli: bu çiplerin açılıp izlenecek kendi demosu kalmadı, davranışlarını `test_components.cc` dener. | `halzebo_components` |
+| **Paylaşılan komponent paketi `DEVICES`'a bir CMake `INTERFACE` hedefiyle verilir** (`my_components::components`). | Hedef, kaynaklarla birlikte onların kitaplıklarını da taşır; kullanan proje kitaplığı bilmez. Unutulan `find_package` derlemede söylenir; boş kalan bir değişken ise ancak Gazebo açılınca belli olurdu. Kitaplığı olmayan `${HALZEBO_COMPONENTS}` değişken olarak kaldı. | `halzebo_add_sketch.cmake`, `docs/komponentler.md`, `ci.yml` |
 | **Mesafe sensörü uzaklığı fizik motorunun ışınlarıyla ölçer** (`RaycastData`), Gazebo'nun lidar sensörüyle değil. | Ekran kartı ve çizim istemez, `update()` içinde okunur. Bedeli: yalnızca `<collision>` görülür; yüzeyin eğimi ve sesi yutması hesaba katılmaz, 15 derecelik koni 9 ışındır. Gazebo 8.16'da ışın isteme biçimi değişti, ikisi de desteklenir; sonuç hiç gelmezse komponent "önü boş" demez, hata verir. | `ultrasonic.cpp` |
 | **Hazır türlerin adı `Halzebo` ile başlar** (`HalzeboMotor`). | Aynı adda iki tür hatadır; kullanıcı kendi komponentine `Motor` diyebilmelidir. | Bütün model dosyaları |
 | **Komponentin `update`'i her fizik adımında, koddan önce çağrılır.** | Gazebo torku tek adım uygular; `period_us`'de bir verilseydi motor aradaki adımlarda boşta kalırdı. Tek sıra seçildi: sensör taze okunur, motor yeni PWM'i bir fizik adımı sonra uygular. | `System.cc`, `host.h` |
@@ -68,54 +70,11 @@ beğenilmeyen değiştirilebilir, son sütun değiştirmenin neye dokunduğunu s
 | **ROS ve launch dosyası yoktur**, `gz sim` ile açılır. | İlk denemede öğrenilecek şey azalır. |
 | **Kol yatay döner.** | Yerçekimi yük bindirmez, tek satırlık oransal denetim yeter. |
 
-## Deneme robotu (tamr)
-
-| Karar | Neden |
-|---|---|
-| **Robot bu depodadır**, başka bir robotun reposuna bağlı değildir. | Halzebo'yu denemek için ikinci bir çalışma alanı gerekmez; başka bir robottaki değişiklik testleri bozamaz. |
-| **Gerçek bir AMR'deki gibi paketlere bölünmüştür**; simülasyon (`tamr_gazebo`) en üsttedir, hiçbir paket ona bağlı değildir. | Gerçek robotun bilgisayarına Gazebo ve MCU kodu kurulmaz, `robot.launch.py` orada da aynıdır. |
-| **Odometriyi MCU değil bilgisayar hesaplar.** MCU ham tik, tekerlek hızı ve IMU yollar; `base_driver` bunları yayınlar, `odometry` onlara abone olur. | Tekerlek ölçüsü ya da birleştirme yöntemi değişince MCU'ya yeniden yazılım atılmaz; ham veri bag'e kaydedilip odometri sonradan yeniden hesaplanabilir. |
-| **Gazebo'nun DiffDrive, OdometryPublisher ve JointStatePublisher eklentileri yoktur.** | Simülasyon, robotun bilemeyeceği bir şeyi (kusursuz konum) yazılıma sızdırmasın. |
-| **Yol tekerleklerden, dönüş jiroskoptan gelir**; jiroskobun sıfır kayması robot dururken öğrenilir. `use_imu: false` yalnızca tekerlekleri kullanır. | Dönerken tekerlek kayar ve tekerlek aralığı tam bilinmez. `robot_localization` (EKF) aynı konulara takılabilir; bu iki sensör için gerekmedi. |
-| **Damgalar MCU'nun saatinden gelir**, ROS saatiyle farkı yavaşça süzülür (`mcu_state.hpp`). | İletinin geldiği an, seri hattın ve işletim sisteminin gecikme oynamalarını taşır; SLAM taramayı yanlış konuma yerleştirirdi. |
-| **Protokol ayrı bir pakettir, sürüm numarası taşır.** Sürücü başka sürüm konuşan MCU'ya komut yollamaz. | MCU ve bilgisayar aynı dosyayı derler; biri güncellenip öbürü unutulursa sessizce yanlış anlamak yerine hata verir. |
-| **IMU okunamazsa kart bunu bir durum bitiyle bildirir**, `base_driver` da `imu/data_raw`'ı yayınlamaz. | Sıfır ölçüm yayınlansaydı odometri robotu dönmüyor sanır, sessizce yanılırdı. |
-| **ros2_control kullanılmaz.** | Tekerlek denetimi zaten MCU'dadır; bilgisayarda yalnızca ince bir sürücü kalır. |
-| **nav2_bringup kullanılmaz**, dört Nav2 sunucusu doğrudan açılır. Yol izleyici Regulated Pure Pursuit, planlayıcı Smac 2D'dir. | Açılan her düğüm launch dosyasında görünür. Hız yumuşatıcıya gerek yoktur: ivmeyi MCU sınırlar. |
-| **Acil durdurma MCU'dadır**: buton basılıyken PWM kesilir. | Bilgisayar ya da ROS takılsa da çalışır. |
-| **MCU kodu 0.6 saniye komut almazsa durur.** | Bağlantı koparsa robot gitmeyi sürdürmemeli. |
-| **Robotun gövdesi basittir**: kutu, iki tahrik tekeri, dört avare teker. Hazır 3B model yoktur. | Denenen robotun görünüşü değil yazılımıdır. |
-| **Avare tekerler sürtünmesiz, sabit kürelerdir.** | Dönen çatal modellenmez. Bedeli: avare tekerin yön değiştirirken robotu itmesi simülasyonda görülmez. |
-| **Tahrik tekerinin çarpışma şekli ince disktir**, görseli geniştir. | Geniş silindir yere iç kenarından basıyor, robot odometriden %10 fazla dönüyordu. |
-| **Lidar ve kamera MCU'dan geçmez**, doğrudan ROS'a köprülenir. | Gerçek robotta da genellikle bilgisayara bağlıdırlar. |
-| **Motor, sürücü ve enkoder değerleri varsayımdır.** | Ortada gerçek bir robot yok; değerler 7 kg'lık bir robota göre seçildi. |
-
-## ESP32-S3 kartı
-
-| Karar | Neden |
-|---|---|
-| **Kartın donanımını kendi Arduino çekirdeği sürer**, Halzebo'nun ESP32 kodu yoktur. Çekirdekte olmayan üç şey sketch'tedir: PCNT sayacı (`encoder.cpp`), 20 kHz PWM ve takılma koruması (`setup()`). | Aynı sketch Gazebo'da ve kartta derlenir. Bedeli: bu satırlar `#ifdef ARDUINO_ARCH_ESP32` içindedir ve simülasyonda denenmez, `bench` ile gerçek kartta denenir. |
-| **Enkoderi kartta donanım sayacı, simülasyonda kesmeler sayar.** | En yüksek hızda saniyede 190 bin kenar gelir; her birini kesmeyle saymak koda süre bırakmaz. Simülasyondaki kesmeler yine A/B pinlerinden beslenir, ters takılan uç görülür. |
-| **Pin numaraları kartta ve model dosyasında aynıdır** (`robot.h`, `gazebo.xacro`). | Arada mantıksal numara kalmaz. Kablolama iki yerde yazılıdır; ayrışırsa `test_simulation.py` başarısız olur. |
-| **Karta PlatformIO yükler**, aynı klasörü colcon Gazebo için derler. | ROS çalışma alanı ESP araçlarını istemez. Protokol kopyalanmaz: `library.json` onu PlatformIO kitaplığı da yapar. |
-| **Seri port kartın dahili USB'sidir**, günlük iletileri UART0'a gider. | Ek çevirici gerekmez, protokolün arasına yazı karışmaz. Gerçek hız 115200 baud ile sınırlı değildir. |
-| **`loop()` bir saniye takılırsa kart yeniden başlar.** | LEDC son PWM değerini sürdürürdü; takılan yazılım motoru döndürmeye devam etmemeli. |
-| **Enkoder farkları her okumada toplanır**, donanım sayacının taşma kesmesi kullanılmaz. | PCNT 16 bittir. Kesme ile okuma arasındaki yarış ortadan kalkar; bedeli en az 100 ms'de bir okumaktır, uygulama 10 ms'de okur. |
-| **Acil durdurma butonu normalde kapalıdır**, pin dahili dirençle yükselir. | Kopan kablo da robotu durdurur. |
-| **`bench` programı motoru karttaki bir kesmeyle taklit eder**, sinyaller gerçek pinlerden geçer. | LEDC, PCNT, USB ve zamanlama, motor ve kablo olmadan denenir. Motorun elektriği, gürültü ve gerçek yük denenmez. |
-
-## Tekrarlanabilirlik
-
-`test_simulation.py`, Gazebo'yu adım adım ilerletir ve komutları hep aynı simülasyon anında yollar:
-iki çalıştırma bit düzeyinde aynıdır. `ros2 launch` ile açılan simülasyonda ise komutun MCU'ya
-hangi adımda ulaştığı ROS'un ve işletim sisteminin zamanlamasına bağlıdır; sonuçlar çok yakın
-çıkar ama aynı olması garanti değildir.
-
 ## CI
 
 [`ci.yml`](../.github/workflows/ci.yml), `main`'e her push'ta README'deki kurulum adımlarını temiz bir `ros:jazzy` kabında
-uygular ve bütün testleri çalıştırır. README'nin ilk derleme adımı temiz bilgisayarda hata veriyordu; geliştirme
-bilgisayarında Gazebo zaten kurulu olduğu için görülmedi. Komutlar README'den okunmaz, dosyaya kopyalanmıştır: README
+uygular ve bütün testleri çalıştırır; [komponentler.md](komponentler.md)'deki paket tarifini de dener. README'nin ilk derleme adımı temiz bilgisayarda hata veriyordu; geliştirme
+bilgisayarında Gazebo zaten kurulu olduğu için görülmedi. Komutlar README'den okunmaz, dosyaya kopyalanmıştır: belge
 değişince o da elle değiştirilir. Gerçek kart için derleme (PlatformIO) denenmez.
 
 ## Sıradaki adımlar

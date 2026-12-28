@@ -11,7 +11,7 @@ find_package(halzebo_components REQUIRED)
 find_package(tamr_protocol REQUIRED)
 
 # Aynı klasörü gerçek kart için PlatformIO derler (platformio.ini). DEVICES yalnızca simülasyondadır
-halzebo_add_sketch(${PROJECT_NAME} tamr DEVICES ${HALZEBO_COMPONENTS} gazebo/mpu6050.cpp)
+halzebo_add_sketch(${PROJECT_NAME} tamr DEVICES ${HALZEBO_COMPONENTS})
 target_link_libraries(${PROJECT_NAME} PRIVATE tamr_protocol::tamr_protocol)
 # ESP32'de double işlemi yavaştır, sessizce dönüşmesin
 set_source_files_properties(tamr/drive.cpp PROPERTIES

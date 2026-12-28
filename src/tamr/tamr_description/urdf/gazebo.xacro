@@ -40,7 +40,7 @@
 
                 <!-- Gazebo sabit eklemli gövdeleri kök gövdede birleştirir, imu_link ayrı durmaz. IMU
                      dönme ekseninde ve gövdeyle aynı yönde olduğundan ölçüm yine de aynıdır. -->
-                <component type="Mpu6050">
+                <component type="HalzeboMpu6050">
                     <address>0x68</address>
                     <link>base_footprint</link>
                 </component>
