@@ -134,6 +134,22 @@ TEST_F(Components, TheSketchCannotDriveAComponentsPin)
     EXPECT_EQ(output.find("[halzebo]"), output.rfind("[halzebo]")) << output;
 }
 
+/// Gerçek kartta başka davranacak kod sessiz kalmaz, her pin için bir kez uyarılır
+TEST_F(Components, WhatTheBoardCannotDoIsReportedOnce)
+{
+    const auto warning_of = [&](char command, const std::string& answer) {
+        testing::internal::CaptureStderr();
+        EXPECT_EQ(plugin.ask(command, 5), answer);
+        const std::string output = testing::internal::GetCapturedStderr();
+        EXPECT_EQ(output.find("[halzebo]"), output.rfind("[halzebo]")) << output;
+        return output;
+    };
+    const std::string pull_up = warning_of('u', "okunan 0\r\n");
+    EXPECT_NE(pull_up.find("pin 5: kod INPUT_PULLUP istedi"), std::string::npos) << pull_up;
+    const std::string level = warning_of('l', "");
+    EXPECT_NE(level.find("pin 22: LOW seviyesine bağlanan kesme"), std::string::npos) << level;
+}
+
 /// Açılışta (ilk adım dahil) ya da sonra atılan hata
 std::string error_of(FakePlugin& plugin, const char* sketch)
 {

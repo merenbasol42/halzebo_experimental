@@ -446,10 +446,12 @@ Kural şudur: **hiçbir şey çalışıyormuş gibi görünmez.** Aşağıdakile
 | I2C adresini yanlış yazmak | `I2C: 0x30 adresinde komponent yok (takılı olanlar: 0x31).` |
 | SPI'da CS pinini LOW yapmayı unutmak | `SPI: seçili komponent yok, okunan her bayt 0xFF'tir. Kod önce CS pinini LOW yapmalı (takılı olanlar: CS pini 10).` |
 | Komponentte tanımlanmamış bir yazmacı okumak | `I2C 0x68: kod 0x77 yazmacını okudu, ama komponentte bu yazmaç yok.` |
+| Pini süren komponent yokken iç dirence güvenmek | `pin 5: kod INPUT_PULLUP istedi, ama iç direnç taklit edilmez ve pini süren bir komponent yok; LOW okunur.` |
+| Kesmeyi `LOW` ile bağlamak | `pin 4: LOW seviyesine bağlanan kesme simülasyonda hiç gelmez; CHANGE, RISING ya da FALLING kullanın.` |
 | Henüz karşılığı olmayan `analogReference` | Derlenmez: `arm.ino:39: undefined reference to 'analogReference'` |
 | Komponentte `pin.write(0.3)` yazmak | Derlenmez; analog değer için `write_analog` vardır |
 
-Pin, I2C ve SPI uyarılarında kod çalışmayı sürdürür. Model dosyasındaki `<plugin>` ve komponent hatalarında Gazebo açık kalır ama robot sürülmez; terminalde
+Pin, kesme, I2C ve SPI uyarılarında kod çalışmayı sürdürür. Model dosyasındaki `<plugin>` ve komponent hatalarında Gazebo açık kalır ama robot sürülmez; terminalde
 `MCU uygulaması çalışmıyor` yazar.
 
 ## 9. Simülasyonun göstermediği

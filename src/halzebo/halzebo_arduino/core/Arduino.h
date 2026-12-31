@@ -3,7 +3,7 @@
 ///        karşılığı core.cpp'dedir, pinlere takılı komponentler model dosyasındadır.
 ///
 /// Karşılığı olmayan bir işlev (ledcAttach, Serial1...) derlenirken ya da bağlanırken hata
-/// verir: simülasyonda sessizce hiçbir şey yapmayan işlev yoktur.
+/// verir. Derlenip de işini yapamayan (INPUT_PULLUP, LOW kesmesi...) terminale uyarı yazar.
 
 #pragma once
 

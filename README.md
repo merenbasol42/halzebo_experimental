@@ -134,7 +134,7 @@ hazırdır (L298N, servo, HC-SR04, MPU6050...), olmayanı kendiniz yazarsınız:
 |---|---|
 | Hazır komponentler, kendi komponentinizi yazmak ve paylaşmak | [docs/komponentler.md](docs/komponentler.md) |
 | Pine yazılan PWM Gazebo'daki motoru nasıl döndürüyor, hata iletileri, sınırlar | [docs/nasil-calisir.md](docs/nasil-calisir.md) |
-| Neden böyle yapıldı? | [docs/tasarim.md](docs/tasarim.md) |
+| İçeride nasıl kurulu, neden böyle yapıldı? | [docs/tasarim.md](docs/tasarim.md) |
 | Bütün bir robot | [src/tamr/README.md](src/tamr/README.md) |
 
 ```

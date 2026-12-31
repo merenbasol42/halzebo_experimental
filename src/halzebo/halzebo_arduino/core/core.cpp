@@ -265,8 +265,6 @@ void yield() { spend(kCallUs); }
 
 // Pinler
 
-void pinMode(pin_size_t, PinMode) {}  // Pinin yönünü ona takılı komponent belirler
-
 /// Bir komponente takılı mı? Değilse pin başına bir kez uyarır: yanlış numara sessiz kalmasın
 static bool connected(pin_size_t pin)
 {
@@ -280,6 +278,21 @@ static bool connected(pin_size_t pin)
                      "model dosyasına <component> ekleyin.\n", pin);
     }
     return false;
+}
+
+/// Pinin yönünü ona takılı komponent belirler. İç direnç yoktur: pini süren bir komponent varsa
+/// eksikliği görülmez, yoksa gerçek kartta HIGH okunacak pin burada LOW okunur.
+void pinMode(pin_size_t pin, PinMode mode)
+{
+    if (!running || mode != INPUT_PULLUP || !connected(pin) || halzebo::board::driven(pin)) {
+        return;
+    }
+    static bool reported[256];
+    if (!reported[pin]) {
+        reported[pin] = true;
+        std::fprintf(stderr, "[halzebo] pin %d: kod INPUT_PULLUP istedi, ama iç direnç taklit edilmez ve "
+                     "pini süren bir komponent yok; LOW okunur.\n", pin);
+    }
 }
 
 /// Kod bu pini sürebilir mi? Pini bir komponent sürüyorsa bir kez uyarır.
@@ -462,6 +475,12 @@ void noInterrupts() { interrupts_on = false; }  // O sırada olanlar kaybolmaz, 
 
 void attachInterrupt(pin_size_t pin, voidFuncPtr function, PinStatus mode)
 {
+    static bool reported[256];
+    if ((mode == LOW || mode == HIGH) && !reported[pin]) {
+        reported[pin] = true;
+        std::fprintf(stderr, "[halzebo] pin %d: %s seviyesine bağlanan kesme simülasyonda hiç gelmez; "
+                     "CHANGE, RISING ya da FALLING kullanın.\n", pin, mode == LOW ? "LOW" : "HIGH");
+    }
     handlers[pin] = {function, nullptr, nullptr, mode};
 }
 

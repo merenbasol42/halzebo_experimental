@@ -83,6 +83,18 @@ void runCommand(int command) {
       analogWrite(SWITCH_PIN, 0);
       report("anahtar", digitalRead(SWITCH_PIN));
       break;
+    case 'u':  // iç direnç yoktur: yalnızca komponentin sürmediği pinde fark eder
+      pinMode(SWITCH_PIN, INPUT_PULLUP);
+      pinMode(STEP_PIN, INPUT);
+      pinMode(PWM_PIN, INPUT_PULLUP);
+      pinMode(PWM_PIN, INPUT_PULLUP);
+      report("okunan", digitalRead(PWM_PIN));
+      break;
+    case 'l':  // seviye kesmesi yoktur
+      attachInterrupt(digitalPinToInterrupt(SWITCH_PIN), onA, LOW);
+      attachInterrupt(digitalPinToInterrupt(SWITCH_PIN), onA, LOW);
+      attachInterrupt(digitalPinToInterrupt(ENCODER_A), onA, FALLING);
+      break;
   }
 }
 

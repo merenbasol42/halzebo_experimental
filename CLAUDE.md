@@ -16,7 +16,7 @@ Repoyu baştan taramak yerine işe göre şuraya bak:
 | Gazebo eklentisi, `<plugin>` alanları | `src/halzebo/halzebo/src/System.cc` |
 | Kopyalanan küçük proje | `src/halzebo/halzebo_example` |
 | Robot | `src/tamr/README.md`; kart kodu `src/tamr/tamr_firmware/tamr`, kablolama `src/tamr/tamr_description/urdf/gazebo.xacro` |
-| Bir kararın nedeni | `docs/tasarim.md`, robotunki `src/tamr/tasarim.md`; tabloda `grep` ile ara |
+| Mimari, bir kararın nedeni | `docs/tasarim.md`, robotunki `src/tamr/tasarim.md`; kararı `grep` ile ara. Kodun davranışı değişince ilgili karar da güncellenir |
 
 - Uzun belgelerin (`docs/nasil-calisir.md`, `docs/komponentler.md`) önce başlıklarına bak (`grep -n '^#'`), gereken bölümü oku.
 - Şunları okuma: `docs/arsiv` (eski sürüm), `third_party` ve `test/libraries` (başkasının kodu), `build`, `install`, `log`.
